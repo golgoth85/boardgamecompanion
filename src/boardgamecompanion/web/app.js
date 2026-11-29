@@ -6287,7 +6287,7 @@ function playResultSummary(game) {
   const mode = plays[0].play_mode;
   if (plays.length === 1) {
     const play = plays[0];
-    if (mode === "cooperative" || !mode) return playOutcomeMarkup(play);
+    if (mode === "cooperative" || !mode) return playOutcomeMarkup(play, {short: true});
     const winners = (play.players || []).filter((entry) => entry.winner);
     const scored = (play.players || []).some((entry) => entry.score);
     if (scored) return ""; // i punti stanno accanto ai nomi
@@ -6296,7 +6296,7 @@ function playResultSummary(game) {
   if (mode === "cooperative" || plays.every((play) => play.play_mode !== "competitive" && play.outcome)) {
     const won = plays.filter((play) => play.outcome === "won").length;
     const decided = plays.filter((play) => play.outcome).length;
-    return `<span class="play-result-dots${plays.length > 8 ? " is-many" : ""}" role="img" aria-label="${won} vittorie su ${plays.length} partite">${plays.map((play, index) => `
+    return `<span class="play-result-dots${plays.length > 8 ? " is-many" : ""}" style="--result-columns:${Math.ceil(plays.length / Math.max(2, Math.ceil(plays.length / 10)))}" role="img" aria-label="${won} vittorie su ${plays.length} partite">${plays.map((play, index) => `
       <i class="is-${play.outcome || "unknown"}" title="Partita ${index + 1}: ${play.outcome ? PLAY_OUTCOMES[play.outcome] : "esito non indicato"}"></i>`).join("")}</span>
       <span class="play-result-text">${decided ? `${won} ${won === 1 ? "vittoria" : "vittorie"} su ${plays.length}` : `${plays.length} partite`}</span>`;
   }
@@ -6314,6 +6314,22 @@ function playResultSummary(game) {
     `${playerNameLink(entry, {winner: true, compact: true, score: wins > 1 ? `×${wins}` : null})}`).join("");
 }
 
+function playGroupPlayersMarkup(game) {
+  const participants = new Map();
+  for (const play of game.plays) {
+    for (const player of play.players || []) {
+      const key = playerNameKey(profileForName(player.name)?.name || player.name);
+      const item = participants.get(key) || {player, wins: 0};
+      if (player.winner) item.wins += 1;
+      participants.set(key, item);
+    }
+  }
+  const extra = Math.max(...game.plays.map((play) => Math.max(0, (play.player_count || 0) - (play.players || []).length)));
+  return [...participants.values()].map(({player, wins}) => playerNameLink(player, {
+    winner: wins > 0, score: wins ? `×${wins}` : null, compact: true,
+  })).join("") + (extra ? `<span class="play-chip is-more">+${extra}</span>` : "");
+}
+
 function playGameLine(game, day, {showGame = true} = {}) {
   const plays = game.plays;
   const single = plays.length === 1;
@@ -6325,7 +6341,10 @@ function playGameLine(game, day, {showGame = true} = {}) {
     game.location && !day.location ? `<span class="play-fact">${icon("pin")}${escapeHtml(game.location)}</span>` : "",
     completed ? `<span class="play-outcome is-completed">${icon("crown")}Completato</span>` : "",
   ].filter(Boolean).join("");
-  const showPlayers = !day.samePlayers || !showGame;
+  const showPlayers = !day.samePlayers || !showGame || (single && (play.players || []).some((entry) => entry.score));
+  const playersHaveResults = showPlayers && plays.every((item) => item.play_mode === "competitive");
+  const playersMarkup = playersHaveResults && !single ? playGroupPlayersMarkup(game) : playPlayersMarkup(play, {withResults: single});
+  const results = playersHaveResults ? "" : playResultSummary(game);
   const notes = latestPlayText(plays, "notes");
   const groupKey = `${day.date}:${game.bgg_id}`;
   return `
@@ -6338,12 +6357,11 @@ function playGameLine(game, day, {showGame = true} = {}) {
           ${showGame ? `<a class="play-line-title" href="/games/${Number(game.bgg_id)}" data-nav>${escapeHtml(game.title)}</a>` : ""}
           ${game.activities.length ? `<span class="play-line-activity">${escapeHtml(game.activities.join(" · "))}</span>` : ""}
         </div>
-        ${showPlayers || (single && (play.players || []).some((entry) => entry.score)) ? `<div class="play-row-players">${
-          playPlayersMarkup(play, {withResults: single})}</div>` : ""}
+        ${showPlayers ? `<div class="play-row-players">${playersMarkup}</div>` : ""}
         ${notes ? `<p class="play-row-notes">${escapeHtml(notes)}</p>` : ""}
+        <div class="play-line-summary"><div class="play-line-results">${results}</div>
+          <div class="play-line-facts">${facts}</div></div>
       </div>
-      <div class="play-line-summary"><div class="play-line-results">${playResultSummary(game)}</div>
-        <div class="play-line-facts">${facts}</div></div>
       <div class="play-line-actions">
         <button class="icon-button play-again" type="button" data-play-again="${Number(game.bgg_id)}" data-play-title="${escapeHtml(game.title)}"
                 aria-label="Registra un'altra partita a ${escapeHtml(game.title)}" title="Registra un'altra partita">${icon("plus")}</button>
@@ -6372,7 +6390,7 @@ function playDiaryMarkup(plays, {showGame = true, months = true} = {}) {
       <article class="play-day" aria-label="${escapeHtml(playDate(day.date, {weekday: "long", day: "numeric", month: "long"}))}">
         <header class="play-day-header">
           <time class="play-day-date" datetime="${escapeHtml(day.date)}">${escapeHtml(playDate(day.date, {weekday: "long", day: "numeric", month: "long"}))}</time>
-          <span class="play-day-total">${day.count} ${day.count === 1 ? "partita" : "partite"}${day.minutes ? ` · ${escapeHtml(playDuration(day.minutes))}` : ""}</span>
+          ${day.games.length > 1 ? `<span class="play-day-total">${day.count} partite${day.minutes ? ` · ${escapeHtml(playDuration(day.minutes))}` : ""}</span>` : ""}
           ${meta ? `<div class="play-day-meta">${meta}</div>` : ""}
         </header>
         <div class="play-day-body">
@@ -7374,7 +7392,10 @@ function playPeopleStrip(summary) {
   const counts = new Map((summary.players || []).filter((item) => item.profile_id).map((item) => [Number(item.profile_id), item]));
   const profiles = [...playerProfiles].sort((a, b) => (counts.get(b.id)?.plays || 0) - (counts.get(a.id)?.plays || 0) || a.name.localeCompare(b.name, "it"));
   return `
-    <section class="plays-people" aria-label="Giocatori fissi">
+    <div class="plays-people-heading"><span>Giocatori</span>
+      <button class="play-inline-action" type="button" data-player-new>${icon("plus")} ${profiles.length ? "Nuovo giocatore" : "Crea un profilo"}</button>
+    </div>
+    <div class="plays-people" aria-label="Giocatori fissi">
       ${profiles.map((profile) => {
         const stats = counts.get(Number(profile.id));
         return `<a class="plays-person" href="${playerHref(profile)}" data-nav>
@@ -7383,13 +7404,8 @@ function playPeopleStrip(summary) {
           <small>${stats ? `${formatNumber(stats.plays, 0)} partite${stats.wins ? ` · ${formatNumber(stats.wins, 0)} ${icon("crown")}` : ""}` : "nessuna partita"}</small>
         </a>`;
       }).join("")}
-      <button class="plays-person is-new" type="button" data-player-new>
-        <span class="player-avatar is-large is-add" aria-hidden="true">${icon("plus")}</span>
-        <strong>${profiles.length ? "Nuovo" : "Crea i profili"}</strong>
-        <small>${profiles.length ? "giocatore fisso" : "dei giocatori fissi"}</small>
-      </button>
-      ${profiles.length ? "" : `<p class="plays-people-hint">Con un profilo (foto, descrizione, statistiche) i giocatori fissi si scelgono con un tocco quando registri una partita; gli ospiti si scrivono a mano.</p>`}
-    </section>`;
+      ${profiles.length ? "" : `<p class="plays-people-hint">Crea i profili dei giocatori fissi per sceglierli con un tocco quando registri una partita.</p>`}
+    </div>`;
 }
 
 function renderPagedDiary(list, params, plays) {
@@ -7463,7 +7479,6 @@ async function refreshPlaysPage() {
       ? `Ultima partita il ${playDate(summary.last_played_on)} · ${formatNumber(summary.this_year, 0)} quest'anno`
       : "Registra le partite per costruire il tuo diario di gioco";
     document.querySelector("#playsPeople").innerHTML = playPeopleStrip(summary);
-    document.querySelector("#playsPeopleCount").textContent = playerProfiles.length ? `(${playerProfiles.length})` : "";
     document.querySelector("[data-player-new]")?.addEventListener("click", () => void openPlayerDialog({onSaved: () => refreshPlaysPage()}));
     const playerSelect = document.querySelector("#playsPlayer");
     const names = summary.players.map((player) => player.name);
@@ -7545,10 +7560,9 @@ async function renderPlays() {
       </section>
       <button class="button button-primary plays-add" id="playsAdd" type="button">${icon("plus")}<span>Registra partita</span></button>
     </section>
-    <details class="plays-people-panel">
-      <summary>Profili dei giocatori <span id="playsPeopleCount"></span></summary>
+    <section class="plays-people-panel" aria-label="Profili dei giocatori">
       <div id="playsPeople"></div>
-    </details>
+    </section>
 
     <section class="catalog-workspace plays-workspace" aria-label="Partite">
       <section class="toolbar catalog-simple-search" aria-label="Filtra partite">
