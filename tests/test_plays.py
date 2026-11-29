@@ -197,3 +197,17 @@ def test_mode_migration_preserves_all_session_columns(tmp_path: Path) -> None:
         after = tuple(connection.execute("SELECT * FROM game_plays WHERE id=?", (play["id"],)).fetchone())
         assert after[:-1] == before and after[-1] is None
         assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_recent_games_are_unique_and_sorted_by_latest_play(tmp_path: Path) -> None:
+    log = PlayLog(_database(tmp_path))
+    assert log.recent_games() == {"items": []}
+    log.create(1, {"played_on": "2026-10-10"})
+    log.create(2, {"played_on": "2026-10-10"})
+    # A later insertion of an older date must not change recency.
+    log.create(1, {"played_on": "2026-10-01"})
+    assert [game["bgg_id"] for game in log.recent_games()["items"]] == [2, 1]
+    log.create(1, {"played_on": "2026-10-11"})
+    assert log.recent_games(limit=1)["items"] == [
+        {"bgg_id": 1, "title": "Gloomhaven", "has_cover": False}
+    ]

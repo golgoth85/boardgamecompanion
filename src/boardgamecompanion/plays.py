@@ -471,6 +471,26 @@ class PlayLog:
             payload["next"] = {"played_on": last["played_on"], "id": last["id"]}
         return payload
 
+    def recent_games(self, limit: int = 20) -> dict[str, Any]:
+        """Distinct games ordered by the date and insertion order of their latest play."""
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT g.bgg_id, g.title, e.cover_url, e.metadata_json
+                FROM board_games g
+                LEFT JOIN board_game_enrichments e ON e.board_game_id = g.id
+                JOIN game_plays p ON p.id = (
+                    SELECT latest.id FROM game_plays latest
+                    WHERE latest.board_game_id = g.id
+                    ORDER BY latest.played_on DESC, latest.id DESC LIMIT 1
+                )
+                ORDER BY p.played_on DESC, p.id DESC LIMIT ?
+                """, (limit,),
+            ).fetchall()
+        return {"items": [{"bgg_id": row["bgg_id"],
+                           "title": display_title(row["title"], row["metadata_json"]),
+                           "has_cover": bool(row["cover_url"])} for row in rows]}
+
     def defaults(self, bgg_id: int | None = None) -> dict[str, Any]:
         """What a new play can copy: the last play of this game, else the last play overall."""
         with self.database.connect() as connection:

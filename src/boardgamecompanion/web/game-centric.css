@@ -1652,7 +1652,7 @@ a.play-chip:hover,button.play-chip:hover,a.play-chip:focus-visible,button.play-c
 .play-result-dots.is-many{flex-basis:100%}
 .play-result-dots i{flex:none;width:.62rem;height:.62rem;border-radius:3px;background:var(--surface-3)}
 .play-result-dots i.is-won{background:#3fbf83}
-.play-result-dots i.is-lost{background:#e05570}
+.play-result-dots i.is-lost{background:#e53935}
 .play-result-dots i.is-draw{background:#8b97aa}
 .play-result-text{color:#dce4ed;font-weight:700}
 .play-line-actions{display:flex;gap:.15rem}

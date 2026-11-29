@@ -6304,24 +6304,6 @@ function playResultSummary(game) {
     `${playerNameLink(entry, {winner: true, compact: true, score: wins > 1 ? `×${wins}` : null})}`).join("");
 }
 
-function playRoundLine(play, index, game) {
-  const mode = play.play_mode;
-  const result = mode === "competitive"
-    ? (play.players || []).filter((entry) => entry.winner || entry.score).map((entry) => playerNameLink(entry, {winner: entry.winner, score: entry.score, compact: true})).join("")
-    : playOutcomeMarkup(play, {short: true});
-  const activity = game.activities.length > 1 && play.activity ? `<span class="play-round-activity">${escapeHtml(play.activity)}</span>` : "";
-  return `<li class="play-round-line">
-      <span class="play-round-index">${index + 1}</span>
-      <div class="play-round-main">
-        <div class="play-round-result">${result || '<span class="muted">Nessun risultato</span>'}${activity}
-          ${!game.samePlayers ? `<span class="play-round-players">${playPlayersMarkup(play, {withResults: false})}</span>` : ""}</div>
-        ${play.notes ? `<p class="play-row-notes">${escapeHtml(play.notes)}</p>` : ""}
-      </div>
-      <button class="icon-button play-row-edit" type="button" data-play-edit="${Number(play.id)}"
-              aria-label="Modifica la partita ${index + 1} a ${escapeHtml(play.title)}" title="Modifica">${icon("pencil")}</button>
-    </li>`;
-}
-
 function playGameLine(game, day, {showGame = true} = {}) {
   const plays = game.plays;
   const single = plays.length === 1;
@@ -6334,6 +6316,7 @@ function playGameLine(game, day, {showGame = true} = {}) {
     completed ? `<span class="play-outcome is-completed">${icon("crown")}Completato</span>` : "",
   ].filter(Boolean).join("");
   const showPlayers = !day.samePlayers || !showGame;
+  const notes = [...new Set(plays.map((item) => item.notes).filter(Boolean))].join(" · ");
   const groupKey = `${day.date}:${game.bgg_id}`;
   return `
     <div class="play-line ${showGame ? "" : "is-game-scoped"}" data-play-group="${escapeHtml(groupKey)}">
@@ -6348,8 +6331,7 @@ function playGameLine(game, day, {showGame = true} = {}) {
         <div class="play-line-results">${playResultSummary(game)}${facts}</div>
         ${showPlayers || (single && (play.players || []).some((entry) => entry.score)) ? `<div class="play-row-players">${
           playPlayersMarkup(play, {withResults: single})}</div>` : ""}
-        ${single && play.notes ? `<p class="play-row-notes">${escapeHtml(play.notes)}</p>` : ""}
-        ${!single ? `<ol class="play-line-rounds" hidden>${plays.map((item, index) => playRoundLine(item, index, game)).join("")}</ol>` : ""}
+        ${notes ? `<p class="play-row-notes">${escapeHtml(notes)}</p>` : ""}
       </div>
       <div class="play-line-actions">
         <button class="icon-button play-again" type="button" data-play-again="${Number(game.bgg_id)}" data-play-title="${escapeHtml(game.title)}"
@@ -6357,8 +6339,7 @@ function playGameLine(game, day, {showGame = true} = {}) {
         ${single
           ? `<button class="icon-button play-row-edit" type="button" data-play-edit="${Number(play.id)}"
                      aria-label="Modifica la partita del ${escapeHtml(playDate(play.played_on))} a ${escapeHtml(game.title)}" title="Modifica">${icon("pencil")}</button>`
-          : `<button class="icon-button play-expand" type="button" data-play-expand aria-expanded="false"
-                     aria-label="Mostra le ${plays.length} partite a ${escapeHtml(game.title)}" title="Dettaglio delle partite">${icon("caret-down")}</button>`}
+          : ""}
       </div>
     </div>`;
 }
@@ -6402,17 +6383,6 @@ function bindPlayDiary(root, plays, onSaved) {
     button.addEventListener("click", () => void openPlayDialog({
       bggId: Number(button.dataset.playAgain), title: button.dataset.playTitle, onSaved}));
   });
-  root.querySelectorAll("[data-play-expand]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const line = button.closest(".play-line");
-      const rounds = line.querySelector(".play-line-rounds");
-      const open = rounds.hidden;
-      rounds.hidden = !open;
-      line.classList.toggle("is-open", open);
-      button.setAttribute("aria-expanded", String(open));
-      button.innerHTML = icon(open ? "caret-up" : "caret-down");
-    });
-  });
   root.querySelectorAll("[data-plays-player]").forEach((button) => {
     button.addEventListener("click", () => {
       playsState.player = playsState.player === button.dataset.playsPlayer ? "" : button.dataset.playsPlayer;
@@ -6441,20 +6411,21 @@ async function searchPlayGames() {
   results.hidden = false;
   input.setAttribute("aria-expanded", "true");
   input.removeAttribute("aria-activedescendant");
+  results.setAttribute("aria-label", query ? "Giochi compatibili" : "Ultimi giochi giocati");
   results.textContent = "Ricerca…";
   try {
     const params = new URLSearchParams({owned: "true", sort: "title", limit: "20"});
     if (query) params.set("q", query);
-    const payload = await api(`/api/games?${params}`);
+    const payload = await api(query ? `/api/games?${params}` : "/api/plays/recent-games");
     if (version !== playGameSearchVersion || context !== playDialogContext || !playDialog.open || document.activeElement !== input) return;
     context.matches = payload.items || [];
     results.innerHTML = context.matches.length ? context.matches.map((game, index) => `
       <div class="play-game-option" id="playGameOption${index}" role="option" aria-selected="false" data-game-index="${index}">
-        <span class="play-game-option-cover">${game.bgg_metadata?.cover_url
+        <span class="play-game-option-cover">${(game.has_cover || game.bgg_metadata?.cover_url)
           ? `<img src="${coverSrc(game.bgg_id)}" alt="" loading="lazy">`
           : escapeHtml(initials(game.title))}</span>
         <span>${escapeHtml(game.title)}<small>${game.year || `BGG #${Number(game.bgg_id)}`}</small></span>
-      </div>`).join("") : '<p class="muted">Nessun gioco compatibile nella ludoteca.</p>';
+      </div>`).join("") : `<p class="muted">${query ? "Nessun gioco compatibile nella ludoteca." : "Nessuna partita recente. Cerca un gioco nella ludoteca."}</p>`;
     results.querySelectorAll("[data-game-index]").forEach((option) => {
       option.addEventListener("pointerdown", (event) => event.preventDefault());
       option.addEventListener("click", () => void choosePlayGame(context.matches[Number(option.dataset.gameIndex)]));
@@ -6634,13 +6605,6 @@ function ensurePlayDialog() {
             <button class="button button-ghost" id="playAddPlayer" type="button">${icon("plus")}<span>Ospite</span></button>
             <output class="play-auto-count" id="playAutoCount" aria-live="polite"></output>
           </div>
-          <details class="play-count-details" id="playCountDetails">
-            <summary>Altri giocatori senza nome</summary>
-            <label class="play-count-field">
-              <span>Totale (facoltativo)</span>
-              <input id="playCount" type="number" min="1" max="99" inputmode="numeric" placeholder="Auto">
-            </label>
-          </details>
         </fieldset>
         <div class="play-session-rounds play-span-2" id="playRounds" hidden></div>
         <label class="settings-field play-span-2">
@@ -6736,7 +6700,6 @@ function ensurePlayDialog() {
   });
   playDialog.querySelector("#playMultiple").addEventListener("change", () => { syncPlayMode(); syncPlayerCount(); });
   playDialog.querySelector("#playRoundCount").addEventListener("input", renderPlayRounds);
-  playDialog.querySelector("#playCount").addEventListener("input", syncPlayerCount);
   playDialog.addEventListener("close", () => { ++playGameSearchVersion; clearTimeout(playGameSearchTimer); });
   playDialog.querySelector("#playCopyActivity").addEventListener("click", () => {
     playDialog.querySelector("#playActivity").value = playDialogContext?.defaults?.last_play?.activity || "";
@@ -6837,10 +6800,7 @@ function playerRowsData() {
 }
 
 function syncPlayerCount() {
-  const count = playDialog.querySelector("#playCount");
   const named = playIsMultiple() ? sessionParticipants().length : playerRowsData().length;
-  count.min = String(Math.max(1, named));
-  count.placeholder = named ? String(named) : "Auto";
   playDialog.querySelector("#playAutoCount").textContent = named ? `${named} ${named === 1 ? "giocatore" : "giocatori"}` : "";
   renderPlayRounds();
 }
@@ -6914,9 +6874,6 @@ function applyPlayDefaults(defaults, {copy}) {
     return;
   }
   setPlayers((last.players || []).map((player) => ({name: player.name})));
-  const count = playDialog.querySelector("#playCount");
-  count.value = "";
-  playDialog.querySelector("#playCountDetails").open = false;
   if (!playLocationValue()) setPlayLocation(last.location || "");
   note.hidden = false;
   note.innerHTML = `
@@ -6940,7 +6897,6 @@ async function openPlayDialog({bggId = null, title = "", play = null, players = 
   playDialogContext = context;
   const form = playDialog.querySelector("#playForm");
   form.reset();
-  playDialog.querySelector("#playCountDetails").open = false;
   playDialog.querySelector("#playModeHelp").textContent = "Scegli prima un gioco.";
   closePlayGameResults();
   playDialog.querySelector("#playGame").setCustomValidity("");
@@ -6963,10 +6919,6 @@ async function openPlayDialog({bggId = null, title = "", play = null, players = 
   playDialog.querySelector("#playGame").required = !fixed;
   if (play) {
     setPlayers(play.players || []);
-    const count = playDialog.querySelector("#playCount");
-    count.value = play.player_count ? String(play.player_count) : "";
-    if (play.player_count === playerRowsData().length) count.value = "";
-    playDialog.querySelector("#playCountDetails").open = Boolean(count.value);
     playDialog.querySelector("#playDuration").value = (play.session ? play.session.duration_minutes : play.duration_minutes) || "";
     playDialog.querySelector("#playActivity").value = play.activity || "";
     playDialog.querySelector("#playOutcome").value = play.outcome || "";
@@ -7012,7 +6964,7 @@ async function savePlay() {
   const payload = {
     played_on: dateInput.value,
     players,
-    player_count: number("#playCount") || (players.length || null),
+    player_count: Math.max(context.play?.player_count || 0, players.length) || null,
     duration_minutes: number("#playDuration"),
     activity: text("#playActivity"),
     play_mode: playDialog.querySelector("#playMode").value,
@@ -7384,17 +7336,13 @@ function playPeopleStrip(summary) {
     </section>`;
 }
 
-function renderPagedDiary(list, params, plays, opened = new Set()) {
+function renderPagedDiary(list, params, plays) {
   list.innerHTML = playDiaryMarkup(plays.items) + (plays.next
     ? `<div class="library-actions">
         <button class="button button-ghost" id="loadPreviousPlays" type="button">Carica le precedenti</button>
         <span class="muted" role="status">${formatNumber(plays.items.length, 0)} di ${formatNumber(plays.total, 0)} partite</span>
       </div>` : "");
   bindPlayDiary(list, plays.items, () => refreshPlaysPage());
-  list.querySelectorAll("[data-play-group]").forEach((group) => {
-    if (opened.has(group.dataset.playGroup)) group.querySelector("[data-play-expand]")?.click();
-  });
-
   const button = list.querySelector("#loadPreviousPlays");
   button?.addEventListener("click", async () => {
     if (button.disabled) return;
@@ -7409,11 +7357,9 @@ function renderPagedDiary(list, params, plays, opened = new Set()) {
       if (!button.isConnected) return;
       if (button.closest("#playsList")?.getAttribute("aria-busy") === "true") return;
       const top = window.scrollY;
-      const openGroups = new Set(Array.from(list.querySelectorAll("[data-play-expand][aria-expanded=true]"),
-        (toggle) => toggle.closest("[data-play-group]").dataset.playGroup));
       const items = new Map(plays.items.map((item) => [item.id, item]));
       for (const item of next.items) if (!items.has(item.id)) items.set(item.id, item);
-      renderPagedDiary(list, params, {...next, items: Array.from(items.values())}, openGroups);
+      renderPagedDiary(list, params, {...next, items: Array.from(items.values())});
       window.scrollTo({top, behavior: "instant"});
       const firstNew = next.items[0];
       const firstNewDay = firstNew && list.querySelector(`time[datetime="${CSS.escape(firstNew.played_on)}"]`);

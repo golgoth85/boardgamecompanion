@@ -102,6 +102,11 @@ def list_plays(
                        date_from=date_from, date_to=date_to, limit=limit, offset=offset, before=before)
 
 
+@router.get("/api/plays/recent-games")
+def recent_played_games() -> dict[str, Any]:
+    return _log().recent_games()
+
+
 @router.get("/api/plays/summary")
 def plays_summary() -> dict[str, object]:
     return _log().summary()
