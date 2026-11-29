@@ -6338,11 +6338,12 @@ function playGameLine(game, day, {showGame = true} = {}) {
           ${showGame ? `<a class="play-line-title" href="/games/${Number(game.bgg_id)}" data-nav>${escapeHtml(game.title)}</a>` : ""}
           ${game.activities.length ? `<span class="play-line-activity">${escapeHtml(game.activities.join(" · "))}</span>` : ""}
         </div>
-        <div class="play-line-results">${playResultSummary(game)}${facts}</div>
         ${showPlayers || (single && (play.players || []).some((entry) => entry.score)) ? `<div class="play-row-players">${
           playPlayersMarkup(play, {withResults: single})}</div>` : ""}
         ${notes ? `<p class="play-row-notes">${escapeHtml(notes)}</p>` : ""}
       </div>
+      <div class="play-line-summary"><div class="play-line-results">${playResultSummary(game)}</div>
+        <div class="play-line-facts">${facts}</div></div>
       <div class="play-line-actions">
         <button class="icon-button play-again" type="button" data-play-again="${Number(game.bgg_id)}" data-play-title="${escapeHtml(game.title)}"
                 aria-label="Registra un'altra partita a ${escapeHtml(game.title)}" title="Registra un'altra partita">${icon("plus")}</button>
@@ -6366,17 +6367,15 @@ function playDiaryMarkup(plays, {showGame = true, months = true} = {}) {
     const meta = [
       day.samePlayers && showGame ? `<span class="play-day-players">${playPlayersMarkup(first, {withResults: false})}</span>` : "",
       day.location ? `<span class="play-fact">${icon("pin")}${escapeHtml(day.location)}</span>` : "",
-      day.games.length > 1 && day.minutes ? `<span class="play-fact">${icon("clock")}${escapeHtml(playDuration(day.minutes))} in tutto</span>` : "",
     ].filter(Boolean).join("");
     return heading + `
       <article class="play-day" aria-label="${escapeHtml(playDate(day.date, {weekday: "long", day: "numeric", month: "long"}))}">
-        <time class="play-day-date" datetime="${escapeHtml(day.date)}">
-          <small>${escapeHtml(playDate(day.date, {weekday: "short"}))}</small>
-          <strong>${escapeHtml(playDate(day.date, {day: "numeric"}))}</strong>
-          <small>${escapeHtml(playDate(day.date, {month: "short"}))}</small>
-        </time>
-        <div class="play-day-body">
+        <header class="play-day-header">
+          <time class="play-day-date" datetime="${escapeHtml(day.date)}">${escapeHtml(playDate(day.date, {weekday: "long", day: "numeric", month: "long"}))}</time>
+          <span class="play-day-total">${day.count} ${day.count === 1 ? "partita" : "partite"}${day.minutes ? ` · ${escapeHtml(playDuration(day.minutes))}` : ""}</span>
           ${meta ? `<div class="play-day-meta">${meta}</div>` : ""}
+        </header>
+        <div class="play-day-body">
           ${day.games.map((game) => playGameLine(game, day, {showGame})).join("")}
         </div>
       </article>`;
@@ -7464,31 +7463,13 @@ async function refreshPlaysPage() {
       ? `Ultima partita il ${playDate(summary.last_played_on)} · ${formatNumber(summary.this_year, 0)} quest'anno`
       : "Registra le partite per costruire il tuo diario di gioco";
     document.querySelector("#playsPeople").innerHTML = playPeopleStrip(summary);
+    document.querySelector("#playsPeopleCount").textContent = playerProfiles.length ? `(${playerProfiles.length})` : "";
     document.querySelector("[data-player-new]")?.addEventListener("click", () => void openPlayerDialog({onSaved: () => refreshPlaysPage()}));
     const playerSelect = document.querySelector("#playsPlayer");
     const names = summary.players.map((player) => player.name);
     if (playsState.player && !names.some((name) => playerNameKey(name) === playerNameKey(playsState.player))) names.push(playsState.player);
     playerSelect.innerHTML = `<option value="">Tutti i giocatori</option>${names
       .map((name) => `<option value="${escapeHtml(name)}" ${playerNameKey(name) === playerNameKey(playsState.player) ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}`;
-
-    const side = document.querySelector("#playsSide");
-    side.innerHTML = `
-      <section class="plays-side-block">
-        <h2>Ultimi 12 mesi</h2>
-        ${playMonthChart(summary.months)}
-      </section>
-      <section class="plays-side-block plays-side-ranking">
-        <h2>Classifica</h2>
-        ${summary.players.length ? playStatsPlayers(summary.players) : '<p class="play-empty">I nomi dei giocatori registrati compariranno qui.</p>'}
-      </section>
-      ${completed.length ? `
-        <section class="plays-side-block">
-          <h2>Completati</h2>
-          <div class="plays-completed">${completed.slice(0, 6).map((game) => trophyGameCard(game, {compact: true})).join("")}</div>
-        </section>
-      ` : ""}
-    `;
-    bindPlayDiary(side, [], () => refreshPlaysPage());
 
     const filterGame = playsState.bggId ? (games.items || []).find((game) => Number(game.bgg_id) === playsState.bggId) : null;
     const filterProfile = playsState.player ? profileForName(playsState.player) : null;
@@ -7562,8 +7543,12 @@ async function renderPlays() {
         <div class="stat"><strong id="playsStatGames">—</strong><span>Giochi giocati</span></div>
         <div class="stat"><strong id="playsStatCompleted">—</strong><span>Completati</span></div>
       </section>
+      <button class="button button-primary plays-add" id="playsAdd" type="button">${icon("plus")}<span>Registra partita</span></button>
     </section>
-    <div id="playsPeople"></div>
+    <details class="plays-people-panel">
+      <summary>Profili dei giocatori <span id="playsPeopleCount"></span></summary>
+      <div id="playsPeople"></div>
+    </details>
 
     <section class="catalog-workspace plays-workspace" aria-label="Partite">
       <section class="toolbar catalog-simple-search" aria-label="Filtra partite">
@@ -7576,14 +7561,12 @@ async function renderPlays() {
         </label>
         <div class="catalog-view-switch catalog-filter-view plays-view-switch" role="group" aria-label="Vista">
           ${views.map(([key, iconName, label]) => `<button class="view-switch-button ${playsState.view === key ? "is-active" : ""}" type="button" data-plays-view="${key}"
-                  aria-pressed="${playsState.view === key}">${icon(iconName)}<span>${label}</span></button>`).join("")}
+                  aria-pressed="${playsState.view === key}" aria-label="${label}" title="${label}">${icon(iconName)}<span>${label}</span></button>`).join("")}
         </div>
-        <button class="button button-primary plays-add" id="playsAdd" type="button">${icon("plus")}<span>Registra partita</span></button>
       </section>
       <div class="plays-filters" id="playsFilters" hidden></div>
-      <div class="plays-layout ${playsState.view === "log" ? "" : "is-wide"}">
+      <div class="plays-layout is-wide">
         <div class="plays-log" id="playsList">${skeletons()}</div>
-        <aside class="plays-side" id="playsSide" aria-label="Statistiche"></aside>
       </div>
     </section>
   `;
