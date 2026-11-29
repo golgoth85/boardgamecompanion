@@ -165,3 +165,38 @@ def test_cursor_crosses_a_session_and_day_without_gaps(log):
     assert [item["session_round"] for item in combined if item["session"]] == [3, 2, 1]
     assert {item["id"] for item in combined if item["session"]} == {item["id"] for item in session["items"]}
     assert "next" not in second
+
+
+def test_update_diary_group_is_atomic_and_preserves_rounds(log):
+    session = log.create_session(1, payload(activity='Vecchia missione', notes='Vecchie note'))
+    ordinary = log.create(1, {'played_on': '2026-11-15', 'players': [{'name': 'Anna'}], 'duration_minutes': 30})
+    group = log.group(session['items'][0]['id'])['items']
+    rounds = [{'id': p['id'], 'updated_at': p['updated_at'], 'players': p['players'], 'outcome': p['outcome']} for p in group]
+    values = {'played_on': '2026-11-16', 'activity': 'Nuova missione', 'notes': 'Nuove note',
+              'duration_minutes': 90, 'play_mode': 'competitive', 'rounds': rounds}
+    result = log.update_group(group[0]['id'], values)['items']
+    assert [p['id'] for p in result] == [p['id'] for p in group]
+    assert [p['players'] for p in result] == [p['players'] for p in group]
+    assert all(p['played_on'] == '2026-11-16' and p['activity'] == 'Nuova missione' for p in result)
+    assert result[0]['session']['duration_minutes'] == 60
+    assert result[-1]['duration_minutes'] == 30
+    assert result[-1]['id'] == ordinary['id']
+    with pytest.raises(PlayError, match='cambiate'):
+        log.update_group(group[0]['id'], values)
+    current = log.group(group[0]['id'])['items']
+    bad_rounds = [{'id': p['id'], 'updated_at': p['updated_at'], 'players': p['players'], 'outcome': None} for p in current]
+    bad_rounds[-1]['outcome'] = 'invalid'
+    with pytest.raises(PlayError):
+        log.update_group(group[0]['id'], {**values, 'activity': 'Non salvare', 'rounds': bad_rounds})
+    assert log.group(group[0]['id'])['items'] == current
+
+
+def test_update_group_duration_and_cooperative_results(log):
+    session = log.create_session(2, payload(play_mode='cooperative', rounds=[{'outcome': 'lost'}, {'outcome': 'won'}]))
+    group = session['items']
+    updated = log.update_group(group[0]['id'], {
+        'play_mode': 'cooperative', 'duration_minutes': 40, 'completed_game': True,
+        'rounds': [{'id': p['id'], 'updated_at': p['updated_at'], 'players': p['players'], 'outcome': 'won'} for p in group],
+    })['items']
+    assert all(p['outcome'] == 'won' and p['session']['duration_minutes'] == 40 for p in updated)
+    assert [p['completed_game'] for p in updated] == [False, True]

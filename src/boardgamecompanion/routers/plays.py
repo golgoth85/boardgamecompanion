@@ -177,6 +177,29 @@ def create_play(bgg_id: int, payload: PlayPayload) -> dict[str, object]:
     return _call(_log().create, bgg_id, payload.values())
 
 
+class GroupRoundPayload(BaseModel):
+    id: int = Field(ge=1)
+    updated_at: str
+    players: list[PlayerPayload] = Field(max_length=20)
+    outcome: str | None = Field(default=None, pattern="^(won|lost|draw)$")
+
+
+class PlayGroupPayload(PlayPayload):
+    rounds: list[GroupRoundPayload] = Field(min_length=1)
+
+
+@router.get("/api/plays/{play_id}/group")
+def play_group(play_id: int) -> dict[str, Any]:
+    return _call(_log().group, play_id)
+
+
+@router.patch("/api/plays/{play_id}/group")
+def update_play_group(play_id: int, payload: PlayGroupPayload) -> dict[str, Any]:
+    values = payload.values()
+    values["rounds"] = [item.model_dump() for item in payload.rounds]
+    return _call(_log().update_group, play_id, values)
+
+
 @router.patch("/api/plays/{play_id}")
 def update_play(play_id: int, payload: PlayPayload) -> dict[str, object]:
     return _call(_log().update, play_id, payload.values())

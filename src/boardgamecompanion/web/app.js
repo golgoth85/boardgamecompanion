@@ -6222,6 +6222,15 @@ function playOutcomeMarkup(play, {short = false} = {}) {
 }
 
 // Gruppo: stesse partite di uno stesso gioco nello stesso giorno (una sessione o partite separate).
+function samePlayPlayer(first, second) {
+  return playerNameKey(profileForName(first)?.name || first) === playerNameKey(profileForName(second)?.name || second);
+}
+
+function latestPlayText(plays, field) {
+  return [...plays].filter((play) => play[field]).sort((a, b) =>
+    String(b.updated_at || b.created_at || "").localeCompare(String(a.updated_at || a.created_at || "")) || b.id - a.id)[0]?.[field] || "";
+}
+
 function groupPlaysByDay(plays) {
   const days = [];
   const byDay = new Map();
@@ -6254,7 +6263,8 @@ function groupPlaysByDay(plays) {
       game.samePlayers = game.plays.every((play) => playPlayersKey(play) === game.playersKey);
       const places = new Set(game.plays.map((play) => play.location || ""));
       game.location = places.size === 1 ? game.plays[0].location || "" : null;
-      const activities = [...new Set(game.plays.map((play) => play.activity).filter(Boolean))];
+      const activity = latestPlayText(game.plays, "activity");
+      const activities = activity ? [activity] : [];
       game.activities = activities;
     }
     day.samePlayers = day.games.every((game) => game.samePlayers && game.playersKey === day.games[0].playersKey);
@@ -6316,7 +6326,7 @@ function playGameLine(game, day, {showGame = true} = {}) {
     completed ? `<span class="play-outcome is-completed">${icon("crown")}Completato</span>` : "",
   ].filter(Boolean).join("");
   const showPlayers = !day.samePlayers || !showGame;
-  const notes = [...new Set(plays.map((item) => item.notes).filter(Boolean))].join(" · ");
+  const notes = latestPlayText(plays, "notes");
   const groupKey = `${day.date}:${game.bgg_id}`;
   return `
     <div class="play-line ${showGame ? "" : "is-game-scoped"}" data-play-group="${escapeHtml(groupKey)}">
@@ -6339,7 +6349,8 @@ function playGameLine(game, day, {showGame = true} = {}) {
         ${single
           ? `<button class="icon-button play-row-edit" type="button" data-play-edit="${Number(play.id)}"
                      aria-label="Modifica la partita del ${escapeHtml(playDate(play.played_on))} a ${escapeHtml(game.title)}" title="Modifica">${icon("pencil")}</button>`
-          : ""}
+          : `<button class="icon-button play-row-edit" type="button" data-play-group-edit="${Number(play.id)}"
+                     aria-label="Modifica le partite a ${escapeHtml(game.title)}" title="Modifica partite">${icon("pencil")}</button>`}
       </div>
     </div>`;
 }
@@ -6377,6 +6388,16 @@ function bindPlayDiary(root, plays, onSaved) {
     button.addEventListener("click", () => {
       const play = plays.find((item) => Number(item.id) === Number(button.dataset.playEdit));
       if (play) void openPlayDialog({play, onSaved});
+    });
+  });
+  root.querySelectorAll("[data-play-group-edit]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        const result = await api(`/api/plays/${Number(button.dataset.playGroupEdit)}/group`);
+        await openPlayDialog({play: result.items[0], group: result.items, onSaved});
+      } catch (error) { showToast(error.message, true); }
+      finally { button.disabled = false; }
     });
   });
   root.querySelectorAll("[data-play-again]").forEach((button) => {
@@ -6467,7 +6488,7 @@ function applySuggestedPlayMode(mode) {
 }
 
 function playIsMultiple() {
-  return !playDialogContext.play && playDialog.querySelector("#playMultiple").checked;
+  return Boolean(playDialogContext.group) || (!playDialogContext.play && playDialog.querySelector("#playMultiple").checked);
 }
 
 function playerRowName(row) {
@@ -6487,7 +6508,7 @@ function renderPlayRounds() {
   root.hidden = !multiple;
   if (!multiple) return;
   const count = Number(playDialog.querySelector("#playRoundCount").value);
-  if (!Number.isInteger(count) || count < 2 || count > 20) return;
+  if (!Number.isInteger(count) || count < 2 || count > (playDialogContext.group?.length || 20)) return;
   const participants = sessionParticipants();
   const mode = playDialog.querySelector("#playMode").value;
   const rounds = playDialogContext.rounds;
@@ -6533,14 +6554,14 @@ function syncPlayMode() {
   playDialog.querySelectorAll(".play-winner input").forEach((input) => { input.disabled = mode !== "competitive" || multiple; });
   playDialog.querySelector("#playOutcomeField").hidden = mode !== "cooperative" || multiple;
   playDialog.querySelector("#playSessionOptions").hidden = !multiple;
-  playDialog.querySelector("#playRoundCount").disabled = !multiple;
+  playDialog.querySelector("#playRoundCount").disabled = !multiple || Boolean(playDialogContext.group);
   playDialog.querySelector("#playDurationLabel").textContent = multiple || playDialogContext.play?.session
     ? "Durata sessione (minuti)" : "Durata (minuti)";
   playDialog.querySelector("#savePlay").textContent = multiple ? "Salva sessione" : "Salva partita";
   if (!playDialogContext.play) playDialog.querySelector("#playDialogTitle").textContent = multiple ? "Registra sessione" : "Registra partita";
   renderPlayRounds();
   const legacy = playDialog.querySelector("#playLegacyOutcome");
-  const outcome = playDialogContext.play?.outcome;
+  const outcome = !playDialogContext.group && playDialogContext.play?.outcome;
   legacy.hidden = !(outcome && mode !== "cooperative");
   legacy.textContent = outcome ? `Esito precedente conservato: ${PLAY_OUTCOMES[outcome]}.` : "";
 }
@@ -6881,16 +6902,15 @@ function applyPlayDefaults(defaults, {copy}) {
     <button class="play-inline-action" type="button" id="playClearCopy">Svuota</button>
   `;
   note.querySelector("#playClearCopy").addEventListener("click", () => {
-    count.value = "";
     setPlayers([]);
     note.hidden = true;
   });
 }
 
-async function openPlayDialog({bggId = null, title = "", play = null, players = null, onSaved = null} = {}) {
+async function openPlayDialog({bggId = null, title = "", play = null, players = null, group = null, onSaved = null} = {}) {
   ensurePlayDialog();
   try { await loadPlayerProfiles(); } catch (_) { /* il modulo funziona anche senza profili */ }
-  const context = {bggId: play ? Number(play.bgg_id) : (bggId ? Number(bggId) : null), play, onSaved, defaults: null, modeTouched: false, rounds: [], playerSeq: 0,
+  const context = {bggId: play ? Number(play.bgg_id) : (bggId ? Number(bggId) : null), play, group, onSaved, defaults: null, modeTouched: false, rounds: [], playerSeq: 0,
     presetPlayers: Boolean(players?.length),
     sessionRequestId: Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("")};
   context.fixed = Boolean(context.bggId);
@@ -6902,11 +6922,12 @@ async function openPlayDialog({bggId = null, title = "", play = null, players = 
   playDialog.querySelector("#playGame").setCustomValidity("");
   playDialog.querySelector("#playMode").value = play?.play_mode || "";
   playDialog.querySelector("#playDialogTitle").textContent = play ? "Modifica partita" : "Registra partita";
-  playDialog.querySelector("#deletePlay").hidden = !play;
+  playDialog.querySelector("#deletePlay").hidden = !play || Boolean(group);
   playDialog.querySelector("#playMultipleField").hidden = Boolean(play);
   const sessionNote = playDialog.querySelector("#playSessionNote");
-  sessionNote.hidden = !play?.session;
+  sessionNote.hidden = !play?.session && !group;
   sessionNote.textContent = play?.session ? `Partita ${play.session_round} della sessione. La durata complessiva è condivisa con le altre partite della sessione.` : "";
+  if (group) sessionNote.textContent = `Modifica tutte le ${group.length} partite con un solo salvataggio.`;
   playDialog.querySelector("#playCopyNote").hidden = true;
   const dateInput = playDialog.querySelector("#playDate");
   dateInput.max = todayIso();
@@ -6928,6 +6949,27 @@ async function openPlayDialog({bggId = null, title = "", play = null, players = 
   } else {
     setPlayLocation("");
     setPlayers(players || []);
+  }
+  const roundCount = playDialog.querySelector("#playRoundCount");
+  roundCount.max = String(group?.length || 20);
+  if (group) {
+    playDialog.querySelector("#playDialogTitle").textContent = "Modifica partite";
+    playDialog.querySelector("#playMultiple").checked = true;
+    roundCount.value = String(group.length);
+    const names = [...new Set(group.flatMap((item) => (item.players || []).map((player) => player.name)))];
+    setPlayers(names.map((name) => ({name})));
+    const participants = sessionParticipants();
+    context.rounds = group.map((item) => ({
+      outcome: item.outcome || "",
+      winners: participants.filter((player) => item.players.some((entry) => samePlayPlayer(entry.name, player.name) && entry.winner)).map((player) => player.key),
+      scores: Object.fromEntries(participants.map((player) => [player.key, item.players.find((entry) => samePlayPlayer(entry.name, player.name))?.score || ""])),
+    }));
+    const day = groupPlaysByDay(group)[0];
+    playDialog.querySelector("#playDuration").value = day.minutes || "";
+    playDialog.querySelector("#playActivity").value = latestPlayText(group, "activity");
+    playDialog.querySelector("#playNotes").value = latestPlayText(group, "notes");
+    playDialog.querySelector("#playCompleted").checked = group.some((item) => item.completed_game);
+    syncPlayMode();
   }
   openDialog(playDialog, {focus: fixed ? dateInput : playDialog.querySelector("#playGame")});
   try {
@@ -6974,7 +7016,7 @@ async function savePlay() {
     notes: text("#playNotes"),
     completed_game: playDialog.querySelector("#playCompleted").checked,
   };
-  if (context.play?.session) {
+  if (context.play?.session && !context.group) {
     payload.session_duration_minutes = payload.duration_minutes;
     delete payload.duration_minutes;
   }
@@ -6987,10 +7029,25 @@ async function savePlay() {
       scores: participants.map((player) => (round.scores[player.key] || "").trim() || null),
     }));
   }
+  if (context.group) {
+    delete payload.request_id;
+    payload.rounds = payload.rounds.map((round, index) => ({
+      id: context.group[index].id, updated_at: context.group[index].updated_at,
+      outcome: round.outcome,
+      players: participants.map((player, i) => ({name: player.name, score: round.scores[i], winner: round.winner_indices.includes(i)}))
+        .filter((player) => context.group[index].players.some((entry) => samePlayPlayer(entry.name, player.name))
+          || !context.group.some((item) => item.players.some((entry) => samePlayPlayer(entry.name, player.name))))
+        .map((player) => ({...player, name: context.group[index].players.find((entry) => samePlayPlayer(entry.name, player.name))?.name || player.name})),
+    }));
+  }
   const button = playDialog.querySelector("#savePlay");
   button.disabled = true;
   try {
-    const result = context.play
+    const result = context.group
+      ? await api(`/api/plays/${context.play.id}/group`, {
+          method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
+        })
+      : context.play
       ? await api(`/api/plays/${context.play.id}`, {
           method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
         })

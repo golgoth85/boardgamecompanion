@@ -348,6 +348,71 @@ class PlayLog:
             resolver = PlayerProfiles(self.database).resolver(connection)
         return {"session_id": request_id, "items": [self._annotate(self._row(row), resolver) for row in rows]}
 
+    def _group_rows(self, connection: Any, play_id: int) -> list[Any]:
+        row = connection.execute("SELECT board_game_id, played_on FROM game_plays WHERE id=?", (play_id,)).fetchone()
+        if row is None:
+            raise PlayNotFound(f"Play #{play_id} not found")
+        return connection.execute(self._SELECT +
+            " WHERE p.board_game_id=? AND p.played_on=? ORDER BY p.id",
+            (row["board_game_id"], row["played_on"])).fetchall()
+
+    def group(self, play_id: int) -> dict[str, Any]:
+        with self.database.connect() as connection:
+            rows = self._group_rows(connection, play_id)
+            resolver = PlayerProfiles(self.database).resolver(connection)
+            return {"items": [self._annotate(self._row(row), resolver) for row in rows]}
+
+    def update_group(self, play_id: int, values: dict[str, Any]) -> dict[str, Any]:
+        """Modify the complete diary group atomically, preserving play IDs and session links."""
+        common = self._validated(values, partial=True)
+        duration = common.pop("duration_minutes", None)
+        rounds = values["rounds"]
+        now = datetime.now(UTC).isoformat()
+        with self.database.transaction(immediate=True) as connection:
+            rows = self._group_rows(connection, play_id)
+            if [(r["id"], r["updated_at"]) for r in rows] != [(r["id"], r["updated_at"]) for r in rounds]:
+                raise PlayError("Le partite sono cambiate: riapri il modulo prima di salvare.")
+            units = {}
+            for row in rows:
+                key = row["session_id"] or row["id"]
+                units[key] = row["session_duration_minutes"] if row["session_id"] else row["duration_minutes"]
+                if row["session_id"] and connection.execute(
+                    "SELECT COUNT(*) FROM game_plays WHERE session_id=?", (row["session_id"],)
+                ).fetchone()[0] != sum(r["session_id"] == row["session_id"] for r in rows):
+                    raise PlayError("La sessione comprende partite in altre date: modifica prima quelle partite.")
+            # Preserve the original distribution unless the total was changed.
+            old_total = sum(value or 0 for value in units.values())
+            allocations = dict(units)
+            if "duration_minutes" in values and duration != (old_total or None):
+                remaining = duration or 0
+                for index, key in enumerate(units):
+                    amount = remaining if index == len(units) - 1 else (
+                        (duration or 0) * (units[key] or 0) // old_total if old_total else (duration or 0) // len(units))
+                    allocations[key] = amount or None
+                    remaining -= amount
+            for index, (row, round_values) in enumerate(zip(rows, rounds)):
+                data = {**common, **self._validated({"players": round_values["players"],
+                                                   "outcome": round_values.get("outcome")}, partial=True)}
+                data["player_count"] = max(row["player_count"] or 0, data["player_count"] or 0) or None
+                if data.get("play_mode") == "competitive" and data["outcome"]:
+                    raise PlayError("Usa i vincitori per le partite competitive.")
+                if data.get("play_mode") == "cooperative" and any(p.get("winner") for p in round_values["players"]):
+                    raise PlayError("Usa l'esito di gruppo per le partite cooperative.")
+                if "completed_game" in common:
+                    data["completed_game"] = common["completed_game"] if index == len(rows) - 1 else 0
+                data["duration_minutes"] = None if row["session_id"] else allocations[row["id"]]
+                connection.execute(
+                    f"UPDATE game_plays SET {','.join(f'{column}=?' for column in data)}, updated_at=? WHERE id=?",
+                    (*data.values(), now, row["id"]))
+            for key, value in allocations.items():
+                if isinstance(key, str):
+                    connection.execute("UPDATE play_sessions SET duration_minutes=?,updated_at=? WHERE id=?", (value, now, key))
+            self._sync_progress(connection, rows[0]["board_game_id"], now)
+            updated = connection.execute(self._SELECT +
+                f" WHERE p.id IN ({','.join('?' for _ in rows)}) ORDER BY p.id", [r["id"] for r in rows]).fetchall()
+            resolver = PlayerProfiles(self.database).resolver(connection)
+            return {"items": [self._annotate(self._row(row), resolver) for row in updated]}
+
     def update(self, play_id: int, values: dict[str, Any]) -> dict[str, Any]:
         data = self._validated(values, partial=True)
         now = datetime.now(UTC).isoformat()
