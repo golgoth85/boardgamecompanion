@@ -354,3 +354,51 @@ def test_wishlist_rejects_non_http_links(monkeypatch, tmp_path: Path) -> None:
                 response = client.post("/api/wishlist", json=payload)
                 assert response.status_code == 400
                 assert field in response.json()["detail"]
+
+
+def test_manual_list_adds_selected_games_atomically(
+    monkeypatch, tmp_path: Path,
+) -> None:
+    with _client(monkeypatch, tmp_path) as client:
+        _import_fixture(client)
+        manual = client.post("/api/lists", json={"name": "Scelti", "kind": "manual"})
+        list_id = manual.json()["id"]
+        assert client.put(f"/api/lists/{list_id}/items/900001").status_code == 204
+
+        added = client.post(
+            f"/api/lists/{list_id}/items",
+            json={"bgg_ids": [900001, 900002, 900002]},
+        )
+        assert added.status_code == 200
+        assert added.json() == {"added": 1, "already_present": 1}
+        games = client.get(f"/api/lists/{list_id}/games").json()["items"]
+        assert sorted(item["bgg_id"] for item in games) == [900001, 900002]
+
+        smart = client.post(
+            "/api/lists",
+            json={"name": "Dinamica", "kind": "smart", "filters": {"owned": True}},
+        )
+        assert client.post(
+            f"/api/lists/{smart.json()['id']}/items", json={"bgg_ids": [900001]}
+        ).status_code == 400
+
+        other = client.post("/api/lists", json={"name": "Vuota", "kind": "manual"})
+        other_id = other.json()["id"]
+        with get_database().transaction(immediate=True) as connection:
+            connection.execute(
+                """
+                UPDATE collection_entries SET own=0
+                WHERE board_game_id=(SELECT id FROM board_games WHERE bgg_id=900002)
+                """
+            )
+        rejected = client.post(
+            f"/api/lists/{other_id}/items", json={"bgg_ids": [900001, 900002]}
+        )
+        assert rejected.status_code == 400
+        assert client.get(f"/api/lists/{other_id}/games").json()["items"] == []
+        assert client.post(
+            f"/api/lists/{other_id}/items", json={"bgg_ids": [999999]}
+        ).status_code == 400
+        assert client.post(
+            f"/api/lists/{other_id}/items", json={"bgg_ids": []}
+        ).status_code == 422

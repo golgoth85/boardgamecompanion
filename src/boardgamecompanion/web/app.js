@@ -43,8 +43,16 @@ function closeSidebar() {
   setSidebarOpen(false);
 }
 
+// A game opened from Raccolte or Classifiche keeps that section highlighted.
+function effectiveRouteKey() {
+  const path = window.location.pathname;
+  const detail = /^\/(?:games|bgg)\/\d+\/?$/.test(path);
+  const origin = history.state?.from?.section;
+  return detail && origin && shellSectionLabels[origin] ? origin : shellRouteKey(path);
+}
+
 function updateShellNavigation() {
-  const routeKey = shellRouteKey();
+  const routeKey = effectiveRouteKey();
   document.querySelectorAll("[data-route]").forEach((item) => {
     const active = item.dataset.route === routeKey;
     item.classList.toggle("is-active", active);
@@ -54,6 +62,48 @@ function updateShellNavigation() {
   if (mobileSectionTitle) {
     mobileSectionTitle.textContent = shellSectionLabels[routeKey] || "Ludoteca";
   }
+}
+
+// Pagine di dettaglio: il link di ritorno riporta alla pagina da cui si è arrivati
+// (Classifiche, Raccolte, un altro gioco…) invece che sempre a Ludoteca o Catalogo.
+const BACK_SECTION_PHRASES = Object.freeze({
+  catalog: "alla ludoteca",
+  bgg: "al catalogo",
+  rankings: "alle classifiche",
+  suggestions: "ai suggerimenti",
+  crowdfunding: "al crowdfunding",
+  lists: "alle raccolte",
+  wishlist: "alla wishlist",
+  explore: "a Esplora",
+  plays: "alle partite",
+  assistant: "all’Assistente AI",
+  reviews: "alle fonti da verificare",
+  updates: "agli aggiornamenti",
+  discovery: "alla ricerca regolamenti",
+});
+
+function currentNavigationOrigin() {
+  const path = window.location.pathname;
+  const title = String(document.title || "").split(" · ")[0].trim();
+  const named = title && title !== "BoardGameCompanion";
+  let label;
+  if (named && (/^\/(?:games|bgg)\/\d+\/?$/.test(path) || /^\/plays\/players\/\d+\/?$/.test(path))) {
+    label = `Torna a ${title}`;
+  } else if (named && /^\/lists\/?$/.test(path) && new URLSearchParams(window.location.search).get("focus") && title !== "Raccolte") {
+    label = `Torna alla raccolta «${title}»`;
+  } else {
+    label = `Torna ${BACK_SECTION_PHRASES[shellRouteKey(path)] || "alla ludoteca"}`;
+  }
+  return {path: path + window.location.search, label, section: effectiveRouteKey()};
+}
+
+function detailBackLink(defaultHref, defaultLabel) {
+  const from = history.state?.from;
+  const here = window.location.pathname + window.location.search;
+  if (from?.path && from.label && from.path !== here) {
+    return `<a class="detail-back" href="${escapeHtml(from.path)}" data-history-back>← ${escapeHtml(from.label)}</a>`;
+  }
+  return `<a class="detail-back" href="${escapeHtml(defaultHref)}" data-nav>← ${escapeHtml(defaultLabel)}</a>`;
 }
 const importDialog = document.querySelector("#importDialog");
 const importButton = document.querySelector("#importButton");
@@ -902,7 +952,7 @@ async function loadReferenceDescription(bggId) {
 
 async function renderReferenceDetail(bggId) {
   app.innerHTML = `
-    <a class="detail-back" href="/bgg" data-nav>← Torna al catalogo</a>
+    ${detailBackLink("/bgg", "Torna al catalogo")}
     <section class="game-page game-page-loading">
       <div class="game-summary-rail"><div class="skeleton"></div></div>
       <div class="game-main"><div class="skeleton"></div></div>
@@ -913,7 +963,7 @@ async function renderReferenceDetail(bggId) {
     const item = await api(`/api/reference/${encodeURIComponent(bggId)}`);
     if (window.location.pathname !== requestedPath) return;
     if (item.owned) {
-      history.replaceState({}, "", `/games/${item.bgg_id}`);
+      history.replaceState(history.state, "", `/games/${item.bgg_id}`);
       await renderDetail(Number(item.bgg_id));
       return;
     }
@@ -923,7 +973,7 @@ async function renderReferenceDetail(bggId) {
     const type = item.is_expansion ? "Espansione" : "Gioco base";
     const cover = item.image_url || item.thumbnail_url;
     app.innerHTML = `
-      <a class="detail-back" href="/bgg" data-nav>← Torna al catalogo</a>
+      ${detailBackLink("/bgg", "Torna al catalogo")}
 
       <section class="game-page game-centric-detail">
         <aside class="game-summary-rail" aria-label="Riepilogo gioco">
@@ -976,7 +1026,7 @@ async function renderReferenceDetail(bggId) {
     document.title = `${item.name} · BoardGameCompanion`;
   } catch (error) {
     app.innerHTML = `
-      <a class="detail-back" href="/bgg" data-nav>← Torna al catalogo</a>
+      ${detailBackLink("/bgg", "Torna al catalogo")}
       <div class="empty">Impossibile caricare il gioco: ${escapeHtml(error.message)}</div>
     `;
     showToast(error.message, true);
@@ -992,7 +1042,7 @@ function bindReferenceActions(root = document) {
       try {
         const result = await api(`/api/reference/${encodeURIComponent(button.dataset.referenceCollection)}/collection`, {method: "POST"});
         if (window.location.pathname === `/bgg/${result.bgg_id}`) {
-          history.replaceState({}, "", `/games/${result.bgg_id}`);
+          history.replaceState(history.state, "", `/games/${result.bgg_id}`);
           await renderDetail(result.bgg_id);
           return;
         }
@@ -4079,7 +4129,7 @@ async function loadRelevantExpansions(bggId) {
 
 async function renderDetail(bggId) {
   app.innerHTML = `
-    <a class="detail-back" href="/" data-nav>← Torna alla ludoteca</a>
+    ${detailBackLink("/", "Torna alla ludoteca")}
     <section class="game-page game-page-loading">
       <div class="game-summary-rail"><div class="skeleton"></div></div>
       <div class="game-main"><div class="skeleton"></div></div>
@@ -4107,7 +4157,7 @@ async function renderDetail(bggId) {
     const importedPlays = Number(game.progress?.imported_num_plays || 0);
 
     app.innerHTML = `
-      <a class="detail-back" href="/" data-nav>← Torna alla ludoteca</a>
+      ${detailBackLink("/", "Torna alla ludoteca")}
 
       <section class="game-page game-centric-detail">
         <aside class="game-summary-rail" aria-label="Riepilogo gioco">
@@ -4160,7 +4210,7 @@ async function renderDetail(bggId) {
                 <a class="game-play-count" id="gamePlaysCount" href="/plays?game=${game.bgg_id}" data-nav hidden
                    title="Apri il diario delle partite di questo gioco"></a>
               </div>
-              <a class="button button-ghost" id="gameQuickRulebook" target="_blank" rel="noopener noreferrer" hidden>Apri regolamento</a>
+              <a class="game-quick-rulebook" id="gameQuickRulebook" target="_blank" rel="noopener noreferrer" hidden>${icon("book")}<span>Apri regolamento</span></a>
               ${collection.own ? "" : `<button class="button button-ghost" id="addToLibrary" type="button">${icon("plus")} Aggiungi alla ludoteca</button>`}
               <button class="game-state-icon ${game.progress?.completed ? "completion-button is-completed" : "completion-button"}"
                       id="toggleCompleted" type="button"
@@ -4337,7 +4387,7 @@ async function renderDetail(bggId) {
   } catch (error) {
     if (!loading.isConnected) return;
     app.innerHTML = `
-      <a class="detail-back" href="/" data-nav>← Torna alla ludoteca</a>
+      ${detailBackLink("/", "Torna alla ludoteca")}
       <div class="empty">Impossibile caricare il gioco: ${escapeHtml(error.message)}</div>
     `;
     showToast(error.message, true);
@@ -4374,7 +4424,7 @@ async function loadGameDocuments(section, game) {
       <h2 class="eyebrow section-eyebrow">Regolamento</h2>
     </div>
     <div class="simple-rulebook-actions">
-      <button class="button button-primary" id="rulebookSearchAction" type="button">Cerca regolamento</button>
+      <button class="button ${rulebooks.length ? "button-ghost" : "button-primary"}" id="rulebookSearchAction" type="button">Cerca regolamento</button>
       ${rulebooks.length && !rulebooks.some((item) => /^it(?:-|$)/i.test(item.language))
         ? `<button class="button button-ghost" id="rulebookItalianAction" type="button">${icon("search")}<span>Cerca in italiano</span></button>` : ""}
       <button class="button button-ghost" id="addDocument" type="button">Carica PDF</button>
@@ -7621,12 +7671,12 @@ async function renderPlays() {
 // ---------------------------------------------------------------------------
 async function renderPlayerProfile(playerId) {
   document.title = "Giocatore · BoardGameCompanion";
-  app.innerHTML = `<a class="detail-back" href="/plays" data-nav>← Partite</a><div class="skeleton player-hero-skeleton"></div>`;
+  app.innerHTML = `${detailBackLink("/plays", "Partite")}<div class="skeleton player-hero-skeleton"></div>`;
   let overview;
   try {
     [overview] = await Promise.all([api(`/api/players/${Number(playerId)}`), loadPlayerProfiles({force: true})]);
   } catch (error) {
-    app.innerHTML = `<a class="detail-back" href="/plays" data-nav>← Partite</a><div class="empty">Profilo non disponibile: ${escapeHtml(error.message)}</div>`;
+    app.innerHTML = `${detailBackLink("/plays", "Partite")}<div class="empty">Profilo non disponibile: ${escapeHtml(error.message)}</div>`;
     return;
   }
   const profile = overview.profile;
@@ -7638,7 +7688,7 @@ async function renderPlayerProfile(playerId) {
   const place = overview.locations[0];
   document.title = `${profile.name} · Partite · BoardGameCompanion`;
   app.innerHTML = `
-    <a class="detail-back" href="/plays" data-nav>← Partite</a>
+    ${detailBackLink("/plays", "Partite")}
     <section class="player-hero" style="--player-color:${escapeHtml(profile.color)}">
       ${playerAvatar(profile, {className: "is-hero"})}
       <div class="player-hero-copy">
@@ -9618,6 +9668,123 @@ function listTermValue(listId, raw) {
   return match?.dataset.bggName || raw;
 }
 
+// Raccolte dinamiche: scegli alcuni titoli e copiali in una raccolta manuale.
+function setupSmartListSelection(result, savedLists, refreshListIndex) {
+  const toggle = result.querySelector("#selectListGames");
+  const bar = result.querySelector("#listSelectionBar");
+  if (!toggle || !bar) return;
+  const rows = [...result.querySelectorAll(".saved-list-row[data-selectable='true']")];
+  const count = bar.querySelector("#listSelectionCount");
+  const target = bar.querySelector("#listSelectionTarget");
+  const newField = bar.querySelector("#listSelectionNewField");
+  const newName = bar.querySelector("#listSelectionNewName");
+  const addButton = bar.querySelector("#listSelectionAdd");
+  const selected = new Set();
+  let busy = false;
+
+  const sync = () => {
+    rows.forEach((row) => {
+      const checked = selected.has(row.dataset.gameId);
+      row.classList.toggle("is-selected", checked);
+      const box = row.querySelector(".saved-list-check");
+      if (box) box.checked = checked;
+    });
+    count.textContent = `${selected.size} ${selected.size === 1 ? "selezionato" : "selezionati"}`;
+    const creating = target.value === "__new";
+    newField.hidden = !creating;
+    addButton.disabled = busy || !selected.size || (creating && !newName.value.trim());
+  };
+  const setMode = (active) => {
+    result.classList.toggle("is-selecting", active);
+    toggle.setAttribute("aria-pressed", String(active));
+    toggle.querySelector("span").textContent = active ? "Fine selezione" : "Seleziona";
+    bar.hidden = !active;
+    rows.forEach((row) => {
+      row.querySelector(".saved-list-check")?.remove();
+      if (!active) return;
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = "saved-list-check";
+      box.setAttribute("aria-label", `Seleziona ${row.dataset.gameTitle || "gioco"}`);
+      box.addEventListener("change", () => {
+        if (box.checked) selected.add(row.dataset.gameId);
+        else selected.delete(row.dataset.gameId);
+        sync();
+      });
+      row.prepend(box);
+    });
+    if (!active) selected.clear();
+    sync();
+  };
+
+  toggle.addEventListener("click", () => setMode(toggle.getAttribute("aria-pressed") !== "true"));
+  // While selecting, a tap on the row toggles it instead of opening the game.
+  rows.forEach((row) => {
+    row.querySelector(".ranking-result-row")?.addEventListener("click", (event) => {
+      if (!result.classList.contains("is-selecting")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const id = row.dataset.gameId;
+      if (selected.has(id)) selected.delete(id);
+      else selected.add(id);
+      sync();
+    });
+  });
+  bar.querySelector("#listSelectAll").addEventListener("click", () => {
+    rows.forEach((row) => selected.add(row.dataset.gameId));
+    sync();
+  });
+  bar.querySelector("#listSelectNone").addEventListener("click", () => {
+    selected.clear();
+    sync();
+  });
+  target.addEventListener("change", () => {
+    sync();
+    if (target.value === "__new") newName.focus();
+  });
+  newName.addEventListener("input", sync);
+  if (!savedLists.some((item) => item.kind === "manual")) target.value = "__new";
+
+  bar.querySelector("#listSelectionForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (addButton.disabled) return;
+    busy = true;
+    sync();
+    try {
+      let listId = target.value;
+      let listName = target.selectedOptions[0]?.textContent || "";
+      if (listId === "__new") {
+        listName = newName.value.trim();
+        const created = await api("/api/lists", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({name: listName, kind: "manual", filters: {}}),
+        });
+        listId = created.id;
+      }
+      const outcome = await api(`/api/lists/${encodeURIComponent(listId)}/items`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({bgg_ids: [...selected].map(Number)}),
+      });
+      const added = Number(outcome.added || 0);
+      const already = Number(outcome.already_present || 0);
+      showToast(`${added} ${added === 1 ? "gioco aggiunto" : "giochi aggiunti"} a «${listName}»${already ? ` (${already} già presenti)` : ""}.`);
+      busy = false;
+      if (target.value === "__new") {
+        // Rebuild the index so the new manual list appears, keeping this list open.
+        await refreshListIndex();
+        return;
+      }
+      setMode(false);
+    } catch (error) {
+      busy = false;
+      sync();
+      showToast(error.message, true);
+    }
+  });
+}
+
 async function renderLists() {
   document.title = "Raccolte · BoardGameCompanion";
   app.innerHTML = `
@@ -9778,15 +9945,21 @@ async function renderLists() {
     const openList = async (listId) => {
       const result = document.querySelector("#savedListResults");
       result.innerHTML = skeletons();
+      result.classList.remove("is-selecting");
       try {
         const resolved = await api(`/api/lists/${encodeURIComponent(listId)}/games?limit=250`);
         const list = resolved.list;
         const games = resolved.items || [];
+        if (new URLSearchParams(window.location.search).get("focus") !== listId) {
+          history.replaceState(history.state, "", `/lists?focus=${encodeURIComponent(listId)}`);
+        }
+        document.title = `${list.name} · Raccolte · BoardGameCompanion`;
         result.innerHTML = `
           <header class="saved-list-result-head">
             <div><p class="eyebrow">${list.kind === "smart" ? "Raccolta dinamica" : "Raccolta manuale"}</p><h2>${escapeHtml(list.name)}</h2><p class="muted">${list.kind === "smart" ? escapeHtml(smartListFilterSummary(list.filters)) : "Titoli scelti manualmente"}</p></div>
             <div class="saved-list-result-actions">
               <strong>${formatNumber(resolved.total || 0, 0)} giochi</strong>
+              ${list.kind === "smart" && games.length ? `<button class="button button-ghost" type="button" id="selectListGames" aria-pressed="false">${icon("check")}<span>Seleziona</span></button>` : ""}
               <button class="button button-ghost" type="button" id="editOpenList">${icon("settings")}<span>${list.kind === "smart" ? "Modifica filtri" : "Rinomina"}</span></button>
             </div>
           </header>
@@ -9796,8 +9969,30 @@ async function renderLists() {
               <div id="manualListSearchResults"></div>
             </div>
           ` : ""}
-          <div class="ranking-list saved-list-rows">${games.length ? games.map((game) => `<div class="saved-list-row" data-game-id="${game.bgg_id}">${rankingGameRow({game, factors: []}, 0)}</div>`).join("") : '<div class="empty"><span>Nessun gioco corrisponde alla lista.</span></div>'}</div>
+          ${list.kind === "smart" ? `
+            <div class="list-selection-bar" id="listSelectionBar" hidden>
+              <div class="list-selection-count">
+                <strong id="listSelectionCount">0 selezionati</strong>
+                <button class="list-selection-link" type="button" id="listSelectAll">Tutti</button>
+                <button class="list-selection-link" type="button" id="listSelectNone">Nessuno</button>
+              </div>
+              <form class="list-selection-target" id="listSelectionForm">
+                <label><span class="visually-hidden">Raccolta manuale di destinazione</span>
+                  <select id="listSelectionTarget">
+                    ${items.filter((item) => item.kind === "manual").map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join("")}
+                    <option value="__new">Nuova raccolta manuale…</option>
+                  </select>
+                </label>
+                <label class="list-selection-new" id="listSelectionNewField" hidden><span class="visually-hidden">Nome della nuova raccolta</span>
+                  <input id="listSelectionNewName" type="text" maxlength="60" placeholder="Nome della raccolta">
+                </label>
+                <button class="button button-primary" type="submit" id="listSelectionAdd" disabled>${icon("plus")}<span>Aggiungi</span></button>
+              </form>
+            </div>
+          ` : ""}
+          <div class="ranking-list saved-list-rows">${games.length ? games.map((game) => `<div class="saved-list-row" data-game-id="${game.bgg_id}" data-game-title="${escapeHtml(game.title)}" data-selectable="${game.collection && !game.collection.own ? "false" : "true"}">${rankingGameRow({game, factors: []}, 0)}</div>`).join("") : '<div class="empty"><span>Nessun gioco corrisponde alla lista.</span></div>'}</div>
         `;
+        if (list.kind === "smart") setupSmartListSelection(result, items, refreshListIndex);
         void ensureRankingGameplaySummaries(games.map((game) => ({game})));
         document.querySelector("#editOpenList")?.addEventListener("click", () => startEditing(list));
         document.querySelectorAll("[data-open-list]").forEach((button) => {
@@ -10008,13 +10203,37 @@ document.addEventListener("click", (event) => {
   if (settingsDialog?.open && link.closest("#settingsDialog")) settingsDialog.close();
   if (globalSearchDialog?.open) globalSearchDialog.close();
   if (notificationDialog?.open) notificationDialog.close();
-  history.pushState({}, "", url.pathname + url.search);
+  const origin = currentNavigationOrigin();
+  const target = url.pathname + url.search;
+  // Remember where the page was scrolled, so "back" lands on the same game.
+  history.replaceState({...(history.state || {}), scrollY: window.scrollY}, "");
+  history.pushState(target === origin.path ? {} : {from: origin}, "", target);
   closeSidebar();
   route();
   window.scrollTo({top: 0});
 });
 
-window.addEventListener("popstate", route);
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-history-back]");
+  if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  event.preventDefault();
+  history.back();
+});
+
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+window.addEventListener("popstate", async () => {
+  const scrollY = Number(history.state?.scrollY || 0);
+  await route();
+  if (!scrollY) {
+    window.scrollTo({top: 0});
+    return;
+  }
+  const restore = () => window.scrollTo({top: scrollY});
+  restore();
+  // Cards and summaries may still be growing the page: try again shortly.
+  window.setTimeout(restore, 250);
+  window.setTimeout(restore, 800);
+});
 
 sidebarToggle?.addEventListener("click", () => {
   setSidebarOpen(!document.body.classList.contains("sidebar-open"));

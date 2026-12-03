@@ -198,6 +198,51 @@ class GameListStore:
             if cursor.rowcount != 1:
                 raise GameListNotFound("Game list not found")
 
+    def add_manual_items(self, list_id: str, bgg_ids: list[int]) -> dict[str, int]:
+        """Add several owned games to a manual list in one transaction.
+
+        All identifiers are validated before writing: an unknown or non-owned
+        game rejects the whole request, so a partial selection is never saved.
+        """
+        current = self.get(list_id)
+        if current["kind"] != "manual":
+            raise GameListError("smart lists cannot be edited item by item")
+        unique_ids = list(dict.fromkeys(int(value) for value in bgg_ids))
+        if not unique_ids:
+            raise GameListError("No games selected")
+        if len(unique_ids) > 500:
+            raise GameListError("Too many games selected")
+        with self.database.transaction(immediate=True) as connection:
+            placeholders = ",".join("?" for _ in unique_ids)
+            rows = connection.execute(
+                f"""
+                SELECT g.id, g.bgg_id, COALESCE(MAX(c.own), 0) AS own
+                FROM board_games g
+                LEFT JOIN collection_entries c ON c.board_game_id=g.id
+                WHERE g.bgg_id IN ({placeholders})
+                GROUP BY g.id
+                """,
+                unique_ids,
+            ).fetchall()
+            found = {int(row["bgg_id"]): row for row in rows}
+            if len(found) != len(unique_ids):
+                raise GameListError("Board game not found")
+            if any(not bool(row["own"]) for row in found.values()):
+                raise GameListError("Only owned games can be added to manual lists")
+            now = datetime.now(UTC).isoformat()
+            added = 0
+            for bgg_id in unique_ids:
+                cursor = connection.execute(
+                    """
+                    INSERT INTO saved_game_list_items(list_id,board_game_id,added_at)
+                    VALUES(?,?,?)
+                    ON CONFLICT(list_id,board_game_id) DO NOTHING
+                    """,
+                    (str(list_id), int(found[bgg_id]["id"]), now),
+                )
+                added += cursor.rowcount
+        return {"added": added, "already_present": len(unique_ids) - added}
+
     def set_manual_item(self, list_id: str, bgg_id: int, *, present: bool) -> None:
         current = self.get(list_id)
         if current["kind"] != "manual":

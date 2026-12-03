@@ -1924,3 +1924,33 @@ a.play-chip:hover,button.play-chip:hover,a.play-chip:focus-visible,button.play-c
 }
 
 #scannerVideo[hidden] { display: none; }
+
+/* Raccolte dinamiche: selezione dei titoli da copiare in una raccolta manuale */
+.list-selection-bar{position:sticky;top:4.8rem;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin:0 0 .7rem;padding:.5rem .6rem;border:1px solid rgba(251,191,36,.32);border-radius:13px;background:#0e131e;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.list-selection-bar[hidden]{display:none}
+.list-selection-count{display:flex;align-items:center;gap:.55rem;font-size:.8rem}
+.list-selection-link{padding:.25rem .3rem;border:0;background:none;color:var(--accent-2);cursor:pointer;font:inherit;font-size:.74rem;font-weight:800}
+.list-selection-link:hover,.list-selection-link:focus-visible{text-decoration:underline}
+.list-selection-target{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;min-width:0}
+.list-selection-target select,.list-selection-target input{min-height:2.25rem;max-width:15rem;padding:.3rem .55rem;border:1px solid var(--line);border-radius:10px;color:var(--text);background:rgba(18,24,38,.8);font:inherit;font-size:.78rem;color-scheme:dark}
+.list-selection-target .button{min-height:2.25rem;padding:.3rem .75rem;font-size:.76rem}
+.list-selection-target .button .icon{width:.95rem;height:.95rem;margin-right:.3rem}
+.saved-list-results.is-selecting .saved-list-row .ranking-result-row{padding-left:2.6rem;cursor:pointer}
+.saved-list-results.is-selecting .saved-list-row[data-selectable="false"] .ranking-result-row{opacity:.5}
+.saved-list-check{position:absolute;z-index:6;top:50%;left:.75rem;width:1.15rem;height:1.15rem;margin:0;transform:translateY(-50%);accent-color:var(--accent-2);cursor:pointer}
+.saved-list-row.is-selected .ranking-result-row{border-color:rgba(251,191,36,.55);background:rgba(245,158,11,.08)}
+#selectListGames[aria-pressed="true"]{border-color:rgba(251,191,36,.55);color:var(--accent-2)}
+@media(max-width:760px){
+  .list-selection-bar{position:fixed;top:auto;right:.75rem;bottom:.75rem;left:.75rem;margin:0}
+  .saved-list-results.is-selecting{padding-bottom:7.5rem}
+  .list-selection-target{width:100%}
+  .list-selection-target label{flex:1 1 10rem;min-width:0}
+  .list-selection-target select,.list-selection-target input{width:100%;max-width:none}
+}
+
+/* Scheda gioco: «Apri regolamento» con lo stesso aspetto delle altre azioni */
+.game-quick-rulebook{display:inline-flex;align-items:center;gap:.4rem;min-height:2.65rem;padding:0 .85rem;border:1px solid var(--line);border-radius:12px;background:rgba(18,24,38,.7);color:#e8edf5;font-size:.82rem;font-weight:750;text-decoration:none;transition:.16s ease}
+.game-quick-rulebook:hover,.game-quick-rulebook:focus-visible{border-color:rgba(232,191,93,.45);background:rgba(232,191,93,.1);color:#fff}
+.game-quick-rulebook .icon{width:1.05rem;height:1.05rem}
+.game-quick-rulebook[hidden]{display:none}
+.game-centric-detail .game-summary-list > .player-chart{flex-direction:row;align-items:center;justify-content:space-between}

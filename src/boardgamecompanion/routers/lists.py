@@ -17,6 +17,10 @@ class GameListCreatePayload(BaseModel):
     filters: dict[str, Any] = Field(default_factory=dict)
 
 
+class GameListItemsPayload(BaseModel):
+    bgg_ids: list[int] = Field(min_length=1, max_length=500)
+
+
 class GameListUpdatePayload(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     filters: dict[str, Any] | None = None
@@ -81,6 +85,16 @@ def resolve_game_list(
             limit=limit,
             offset=offset,
         )
+    except GameListNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except GameListError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/lists/{list_id}/items")
+def add_manual_list_items(list_id: str, payload: GameListItemsPayload) -> dict[str, int]:
+    try:
+        return GameListStore(get_database()).add_manual_items(list_id, payload.bgg_ids)
     except GameListNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except GameListError as exc:
