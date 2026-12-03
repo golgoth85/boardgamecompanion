@@ -4200,6 +4200,9 @@ async function renderDetail(bggId) {
             <div class="game-title-block">
               <h1>${escapeHtml(game.title)}</h1>
               <span class="game-title-meta">BGG #${game.bgg_id}</span>
+              <div class="game-title-rating" aria-label="Valutazione personale">
+                ${starRatingMarkup(game.progress?.rating, {interactive: true})}
+              </div>
             </div>
             <div class="game-primary-actions">
               <div class="game-play-log-group ${game.progress?.played ? "is-played" : ""}">
@@ -4210,7 +4213,7 @@ async function renderDetail(bggId) {
                 <a class="game-play-count" id="gamePlaysCount" href="/plays?game=${game.bgg_id}" data-nav hidden
                    title="Apri il diario delle partite di questo gioco"></a>
               </div>
-              <a class="game-quick-rulebook" id="gameQuickRulebook" target="_blank" rel="noopener noreferrer" hidden>${icon("book")}<span>Apri regolamento</span></a>
+              <a class="game-quick-rulebook" id="gameQuickRulebook" target="_blank" rel="noopener noreferrer" hidden aria-label="Apri regolamento" title="Apri regolamento">${icon("book")}<span>Apri regolamento</span></a>
               ${collection.own ? "" : `<button class="button button-ghost" id="addToLibrary" type="button">${icon("plus")} Aggiungi alla ludoteca</button>`}
               <button class="game-state-icon ${game.progress?.completed ? "completion-button is-completed" : "completion-button"}"
                       id="toggleCompleted" type="button"
@@ -4241,7 +4244,8 @@ async function renderDetail(bggId) {
             <div class="game-description-text" id="gameDescriptionText" data-source="${descriptionSource}">${description}</div>
             <p class="game-description-sources" id="gameDescriptionSources" ${aiDescription ? "" : "hidden"}>${escapeHtml(descriptionSourcesText(game.description_ai))}</p>
             <div class="game-description-actions">
-              <button class="button button-ghost" id="regenerateDescription" type="button"
+              <button class="game-description-toggle" id="toggleDescription" type="button" aria-expanded="false" aria-controls="gameDescriptionText" hidden>Leggi tutto</button>
+              <button class="button button-ghost" id="regenerateDescription" type="button" aria-label="Rigenera descrizione"
                       title="Riscrive la descrizione con il prompt e i provider attuali">${icon("refresh")}<span>Rigenera descrizione</span></button>
             </div>
           </section>
@@ -4266,7 +4270,8 @@ async function renderDetail(bggId) {
       </section>
     `;
 
-    document.querySelectorAll(".cover-rating-overlay .personal-stars").forEach((group) => {
+    setupDescriptionClamp();
+    document.querySelectorAll(".cover-rating-overlay .personal-stars, .game-title-rating .personal-stars").forEach((group) => {
       const preview = (value) => {
         group.classList.toggle("is-previewing", value !== null);
         group.querySelectorAll(".personal-star-control").forEach((control, index) => {
@@ -4392,6 +4397,27 @@ async function renderDetail(bggId) {
     `;
     showToast(error.message, true);
   }
+}
+
+// Su mobile la descrizione è accorciata: «Leggi tutto» la apre per intero.
+function setupDescriptionClamp() {
+  const text = document.querySelector("#gameDescriptionText");
+  const toggle = document.querySelector("#toggleDescription");
+  if (!text || !toggle) return;
+  const update = () => {
+    if (!toggle.isConnected) return;
+    const expanded = text.classList.contains("is-expanded");
+    toggle.hidden = !expanded && text.scrollHeight <= text.clientHeight + 4;
+  };
+  toggle.addEventListener("click", () => {
+    const expanded = text.classList.toggle("is-expanded");
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.textContent = expanded ? "Riduci" : "Leggi tutto";
+    if (!expanded) text.closest(".game-description-panel")?.scrollIntoView({block: "nearest"});
+  });
+  new MutationObserver(update).observe(text, {childList: true, characterData: true, subtree: true});
+  window.addEventListener("resize", update, {passive: true});
+  requestAnimationFrame(update);
 }
 
 function showSectionError(section, message, retry) {
