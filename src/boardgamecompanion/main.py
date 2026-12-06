@@ -2192,8 +2192,6 @@ def get_italian_rulebook_search_service():
         provider = ItalianRulebookProvider(
             cloud_client(rag, "deepseek", rate_limiter=PersistentRateLimiter(database).acquire)
         )
-    from boardgamecompanion.official_site_discovery import PublisherSiteProvider
-
     discovery = get_rulebook_discovery_service()
     client = get_bgg_api_client()
     return ItalianRulebookSearchService(
@@ -2201,11 +2199,9 @@ def get_italian_rulebook_search_service():
         provider,
         query_for=discovery.query_for,
         versions=client.versions if client is not None else None,
-        # Curated Italian publisher sites (only those matching the game's publishers run).
-        official_providers=tuple(
-            item for item in discovery.providers
-            if isinstance(item, PublisherSiteProvider) and item.site.italian_site
-        ),
+        # International publishers also host Italian manuals (e.g. Awaken Realms).
+        # Each adapter checks its publisher; the service keeps only Italian hits.
+        official_providers=discovery.providers,
     )
 
 

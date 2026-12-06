@@ -1,11 +1,13 @@
 # BoardGameCompanion — roadmap
 
-Aggiornamento: 2026-12-03. Fase: P8A completata (schema 31 in produzione); revisione UI generale in PR; uniformità UI Ludoteca/Catalogo/scheda e Assistente AI distribuiti. Restano le attività residue sotto.
+Aggiornamento: 2026-12-06. Fase: P8A completata (schema 31 in produzione); revisione UI generale in PR; uniformità UI Ludoteca/Catalogo/scheda e Assistente AI distribuiti. Restano le attività residue sotto.
 
 ## Stato
 Ludoteca per gioco, aggiunta tramite barcode, ricerca e acquisizione regolamenti e RAG sono implementati. Main comprende provider AI aggiuntivi, ricerca DeepSeek/Groq secondo ruolo e descrizioni AI dei giochi. Per contratti di fase e attività di prodotto resta `docs/ROADMAP.md`; architettura in `docs/ARCHITECTURE.md`.
 
 ## Ultimo intervento
+
+- **2026-12-06, ricerca dei regolamenti con priorità italiana**: la ricerca periodica prosegue anche con un regolamento ufficiale inglese; si ferma solo con quello ufficiale italiano. La ricerca italiana usa tutti gli adattatori ufficiali, inclusi gli editori internazionali che ospitano PDF IT. La scansione delle edizioni BGG salva e conserva anche gli editori italiani (regola 3, ricontrollo delle scansioni precedenti); la scoperta ordinaria condivide la cache e usa titolo italiano, titoli alternativi verificati ed editori locali. DeepSeek usa il titolo BGG primario e prosegue la ricerca italiana anche dopo un risultato inglese; la lingua dei PDF ufficiali viene letta anche dal nome del file e un marcatore EN esplicito prevale sul testo italiano della pagina. Policy di acquisizione invariata; nessuna migrazione. Verifiche offline: 114 test su scoperta, lingue, siti ufficiali, edizioni e AI; 137 test su worker, acquisizione, revisione e API aggiornamenti. Backup SQLite coerente verificato: `/config/backups/boardgamecompanion-pre-italian-20261206.sqlite3` (integrità ok, 173 documenti). Inventario iniziale: 97 giochi posseduti con regolamenti solo in altre lingue. Ricerca manuale e verifica PDF in corso, esiti nel successivo aggiornamento.
 
 - **2026-12-06, controlli della Ludoteca su telefono in due righe**: sotto il campo di ricerca, prima riga con tipo/ordinamento/vista e seconda con ricerca avanzata/pagina/aggiunta. Modifica limitata alla barra della Ludoteca sotto 760 px. Chromium isolato con dati sintetici e API simulate: screenshot a 1440×900, 1280×850, 390×844, 360×800 e 320×740; verificati numero di righe, card/lista, filtri avanzati, pagina, aggiunta, tastiera e focus; nessun errore JS o scroll orizzontale. Nessuna migrazione. Distribuito `c38ba6d`; backup codice `_prod/BoardGameCompanion/boardgamecompanion.backup-mobile-toolbar-20261206T215133Z`. Health ok/schema 31 e stessi controlli browser passati sui file serviti dal runtime con API simulate.
 

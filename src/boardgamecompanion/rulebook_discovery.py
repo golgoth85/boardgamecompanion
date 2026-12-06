@@ -93,13 +93,22 @@ class RulebookDiscoveryService:
         metadata = self.metadata_store.get(bgg_id) if self.metadata_store else None
         with self.database.connect() as connection:
             enrichment = connection.execute(
-                "SELECT json_extract(metadata_json, '$.italian_title') AS italian_title "
+                "SELECT metadata_json "
                 "FROM board_game_enrichments WHERE board_game_id = ?",
                 (row["id"],),
             ).fetchone()
         publishers = _publishers(row["version_publishers"])
+        edition = json.loads(enrichment["metadata_json"] or "{}") if enrichment else {}
+        publishers.extend(edition.get("italian_publishers") or ())
         if metadata:
             publishers.extend(str(value) for value in metadata["publishers"])
+        localized_title = edition.get("italian_title")
+        if not localized_title:
+            from boardgamecompanion.title_search import italian_title
+
+            inferred = italian_title(row["title"], edition.get("alternate_titles") or ())
+            if inferred != row["title"]:
+                localized_title = inferred
         return RulebookQuery(
             bgg_id=int(row["bgg_id"]),
             title=str(row["title"]),
@@ -109,7 +118,9 @@ class RulebookDiscoveryService:
             publishers=tuple(dict.fromkeys(publishers)),
             edition_publishers=tuple(dict.fromkeys(_publishers(row["version_publishers"]))),
             verified_publishers=(
-                tuple(str(value) for value in metadata["publishers"])
+                tuple(dict.fromkeys(str(value) for value in (
+                    *metadata["publishers"], *(edition.get("italian_publishers") or ()),
+                )))
                 if metadata and metadata.get("fetched_at")
                 and metadata.get("metadata", {}).get("bgg_id") == int(bgg_id)
                 else ()
@@ -121,6 +132,7 @@ class RulebookDiscoveryService:
                         for value in (
                             metadata.get("title"),
                             metadata.get("original_title"),
+                            edition.get("italian_title"),
                             *(
                                 metadata.get("metadata", {}).get("alternate_titles")
                                 or ()
@@ -133,7 +145,8 @@ class RulebookDiscoveryService:
                 and metadata.get("metadata", {}).get("bgg_id") == int(bgg_id)
                 else ()
             ),
-            italian_title=enrichment["italian_title"] if enrichment else None,
+            italian_title=localized_title,
+            italian_publishers=tuple(edition.get("italian_publishers") or ()),
             bgg_identity_verified=bool(
                 metadata
                 and metadata.get("fetched_at")
@@ -179,6 +192,13 @@ class RulebookDiscoveryService:
             except Exception:
                 # BGG metadata is matching evidence, never a hard dependency for
                 # CSV-backed catalog discovery.
+                pass
+            try:
+                from boardgamecompanion.italian_titles import ItalianTitleService
+
+                ItalianTitleService(self.database, self.metadata_store.client).check_if_due(bgg_id)
+            except Exception:
+                # Edition evidence is optional, just like /thing metadata.
                 pass
         query = self._query(bgg_id)
         resolution = self.resolver.resolve(query, preferred_languages=("it", "en"))
@@ -355,7 +375,7 @@ class RulebookDiscoveryService:
                           WHERE doc.board_game_id=d.board_game_id
                             AND doc.document_type='rulebook'
                             AND doc.is_official=1
-                            AND lower(substr(doc.language,1,2)) IN ('it','en')
+                            AND lower(substr(doc.language,1,2)) = 'it'
                       )
                       {classified_clause}
                     ORDER BY d.next_attempt_at,g.bgg_id

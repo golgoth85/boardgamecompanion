@@ -351,7 +351,15 @@ class PublisherSiteProvider:
             or bool(re.search(r"\b(?:italiano|italiana|italian|ita)\b", label, re.I))
             or bool(re.search(r"\b(?:regole|regolamento)\s+it\b", language_hint, re.I))
         )
-        if explicit_it:
+        explicit_english = bool(re.search(
+            r"(?:^|[/_.-])(?:en|eng|english)(?:[/_.-]|$)", parts.path, re.I,
+        ))
+        if named in {"fr", "de", "es", "nl", "pl"} or (named == "en" and explicit_english):
+            # A localizer's Italian link label does not translate the linked PDF.
+            if named != "en":
+                return None
+            language = "en"
+        elif explicit_it:
             language = "it"
             evidence.append("italian_language_explicit")
         elif self.site.italian_site and (

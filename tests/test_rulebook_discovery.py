@@ -1173,7 +1173,7 @@ def test_scheduled_discovery_skips_archived_and_curated_resolutions(
                (id,board_game_id,document_type,language,title,original_filename,
                 storage_path,sha256,size_bytes,source_kind,is_official,
                 created_at,updated_at)
-               VALUES ('archived-rules',?,'rulebook','en','Rules','rules.pdf',
+               VALUES ('archived-rules',?,'rulebook','it','Rules','rules.pdf',
                        '/tmp/rules.pdf',?,1,'manual_upload',1,?,?)""",
             (archived_id, "a" * 64, now, now),
         )
@@ -1187,11 +1187,10 @@ def test_scheduled_discovery_skips_archived_and_curated_resolutions(
     assert scheduled == {"attempted": 0, "items": []}
     assert provider.calls == 0
 
-    # A community-only fallback must not stop the periodic search for a
-    # preferred official IT/EN source.
+    # An official English fallback must not stop the periodic Italian search.
     with db.transaction() as connection:
         connection.execute(
-            "UPDATE game_documents SET is_official=0 WHERE id='archived-rules'"
+            "UPDATE game_documents SET language='en' WHERE id='archived-rules'"
         )
     fallback_search = service.run_due(limit=10)
     assert fallback_search["attempted"] == 1

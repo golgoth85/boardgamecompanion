@@ -82,6 +82,37 @@ def test_metadata_refresh_keeps_collected_italian_title(tmp_path: Path) -> None:
     with database.connect() as connection:
         stored = json.loads(connection.execute("SELECT metadata_json FROM board_game_enrichments").fetchone()[0])
     assert stored["italian_title"] == "Creature e Reietti"
+    assert stored["italian_publishers"] == ["Cranio Creations"]
+
+
+def test_rulebook_discovery_uses_cached_italian_edition(tmp_path: Path) -> None:
+    from boardgamecompanion.rulebook_discovery import RulebookDiscoveryService
+    from boardgamecompanion.rulebook_providers import _title_matches
+
+    database = Database(tmp_path / "db.sqlite3")
+    database.initialize()
+    _game(database)
+    client = _Client()
+    titles = ItalianTitleService(database, client)
+    titles.check_if_due(7)
+    titles.check_if_due(7)
+    assert client.calls == [7]
+    query = RulebookDiscoveryService(database, ()).query_for(7)
+    assert query.italian_title == "Creature e Reietti"
+    assert query.italian_publishers == ("Cranio Creations",)
+    assert _title_matches(query, "Creature e Reietti")
+
+
+def test_old_edition_scan_is_rechecked_for_publishers_without_a_localized_title(tmp_path: Path) -> None:
+    database = Database(tmp_path / "db.sqlite3")
+    database.initialize()
+    _game(database)
+    with database.transaction() as connection:
+        connection.execute(
+            "UPDATE board_game_enrichments SET metadata_json=?",
+            (json.dumps({"italian_title_rule": 2, "italian_title_next_check_at": "9999"}),),
+        )
+    assert ItalianTitleService(database, _Client()).due_ids(limit=1) == [7]
 
 
 def test_edition_labels_are_not_titles() -> None:

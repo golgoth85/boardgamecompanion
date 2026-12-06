@@ -113,13 +113,20 @@ class DeepSeekRulebookProvider:
             # pages for community uploads, then an English search only if nothing
             # was found. At most four page reads. No model invents download links.
             italian_title = query.italian_title or shop_search_title(query.title, query.verified_titles)
-            bgg_title = query.original_title or query.title
+            bgg_title = query.title
             candidates: list[RulebookCandidate] = []
             state = {"seen": set(), "fetched": 0}
-            results = self.web.search(f'"{italian_title[:65]}" regolamento filetype:pdf')
-            results += self.web.search(f'"{bgg_title[:55]}" site:boardgamegeek.com/filepage/')
-            if self._collect(query, results, candidates, state):
-                return tuple(candidates)
+            results = self.web.search(f'"{italian_title[:65]}" regolamento italiano pdf')
+            self._collect(query, results, candidates, state)
+            # An English hit from an Italian query must not end the Italian search.
+            if not any(item.language.split("-", 1)[0] == "it" for item in candidates):
+                results = self.web.search(f'"{bgg_title[:55]}" italiano site:boardgamegeek.com/filepage/')
+                italian_candidates: list[RulebookCandidate] = []
+                self._collect(query, results, italian_candidates, state)
+                combined = {item.url: item for item in (*candidates, *italian_candidates)}
+                candidates = sorted(
+                    combined.values(), key=lambda item: item.language.split("-", 1)[0] != "it",
+                )[:6]
             if not candidates:
                 english = self.web.search(f'"{bgg_title[:65]}" rulebook rules pdf')
                 self._collect(query, english, candidates, state)

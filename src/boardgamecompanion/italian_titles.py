@@ -17,7 +17,7 @@ RECHECK_DAYS = 180
 RETRY_DAYS = 1
 OVERSIZE_RETRY_DAYS = 30
 # Bumped when the choice changes, so titles stored by an older rule are checked again.
-TITLE_RULE = 2
+TITLE_RULE = 3
 
 
 def choose_italian_title(versions: list[dict[str, Any]], known_titles: list[str] = ()) -> str | None:
@@ -60,7 +60,7 @@ class ItalianTitleService:
                 FROM board_games g
                 JOIN board_game_enrichments e ON e.board_game_id = g.id
                 WHERE COALESCE(json_extract(e.metadata_json, '$.italian_title_next_check_at'), '') <= ?
-                   OR (json_extract(e.metadata_json, '$.italian_title') IS NOT NULL
+                   OR (json_extract(e.metadata_json, '$.italian_title_next_check_at') IS NOT NULL
                        AND COALESCE(json_extract(e.metadata_json, '$.italian_title_rule'), 0) < ?)
                 ORDER BY EXISTS(
                              SELECT 1 FROM collection_entries c
@@ -102,10 +102,35 @@ class ItalianTitleService:
             ).fetchone()
         known = alternate_titles(row["metadata_json"]) if row else []
         title = choose_italian_title(versions, known)
-        self._store(bgg_id, title, RECHECK_DAYS)
+        publishers = tuple(dict.fromkeys(
+            str(name) for version in versions
+            if "Italian" in (version.get("languages") or [])
+            for name in (version.get("publishers") or []) if name
+        ))
+        self._store(bgg_id, title, RECHECK_DAYS, publishers=publishers)
         return title
 
-    def _store(self, bgg_id: int, title: str | None, days: int, *, keep: bool = False) -> None:
+    def check_if_due(self, bgg_id: int) -> None:
+        """Share the edition scan cache with on-demand rulebook discovery."""
+        if self.client is None:
+            return
+        with self.database.connect() as connection:
+            row = connection.execute(
+                "SELECT e.metadata_json FROM board_game_enrichments e "
+                "JOIN board_games g ON g.id=e.board_game_id WHERE g.bgg_id=?", (bgg_id,),
+            ).fetchone()
+        metadata = json.loads(row["metadata_json"] or "{}") if row else {}
+        if (metadata.get("italian_title_rule", 0) >= TITLE_RULE
+                and metadata.get("italian_title_next_check_at", "") > datetime.now(UTC).isoformat()):
+            return
+        try:
+            self.check(bgg_id)
+        except BggMetadataError as exc:
+            days = OVERSIZE_RETRY_DAYS if "byte limit" in str(exc) else RETRY_DAYS
+            self._store(bgg_id, None, days, keep=True)
+
+    def _store(self, bgg_id: int, title: str | None, days: int, *, keep: bool = False,
+               publishers: tuple[str, ...] = ()) -> None:
         next_check = (datetime.now(UTC) + timedelta(days=days)).isoformat()
         with self.database.transaction(immediate=True) as connection:
             row = connection.execute(
@@ -119,6 +144,7 @@ class ItalianTitleService:
             metadata["italian_title_next_check_at"] = next_check
             metadata["italian_title_rule"] = TITLE_RULE
             if not keep:
+                metadata["italian_publishers"] = list(publishers)
                 if title:
                     metadata["italian_title"] = title
                 else:

@@ -364,3 +364,20 @@ def test_groq_qwen_hides_reasoning_and_model_can_be_overridden():
                            'groq_generation_model': 'openai/gpt-oss-120b'})()
     assert cloud_client(rag, 'groq').model == 'openai/gpt-oss-120b'
     assert cloud_client(rag, 'groq', model='qwen/qwen3.8-27b').model == 'qwen/qwen3.8-27b'
+
+
+def test_english_hit_does_not_stop_targeted_italian_rulebook_search():
+    queries = []
+
+    def handler(request):
+        query = json.loads(request.content)['query']
+        queries.append(query)
+        language = 'it' if 'site:boardgamegeek.com/filepage/' in query else 'en'
+        return httpx.Response(200, json={'results': [{
+            'url': f'https://publisher.test/catan-{language}.pdf',
+            'title': 'Catan', 'content': '',
+        }]})
+
+    results = DeepSeekRulebookProvider(make_client(handler)).discover(RulebookQuery(bgg_id=13, title='Catan'))
+    assert {item.language for item in results} == {'it', 'en'}
+    assert len(queries) == 2 and 'italiano' in queries[1]

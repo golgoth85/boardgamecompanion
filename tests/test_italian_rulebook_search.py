@@ -333,3 +333,26 @@ def test_side_material_is_not_the_rulebook() -> None:
     assert not side_material("https://x.it/Sagrada_ITA_Rules.pdf", ["sagrada"])
     # the game itself is an expansion: its own name is not a reason to drop it
     assert not side_material("https://x.it/Sagrada_Expansion_regole.pdf", ["sagrada 5 6 player expansion"])
+
+
+def test_italian_storefront_does_not_override_explicit_english_pdf_language():
+    from boardgamecompanion.official_site_discovery import VERIFIED_PUBLISHER_SITES, PublisherSiteProvider
+
+    site = next(item for item in VERIFIED_PUBLISHER_SITES if item.key == 'cranio_creations')
+    candidate = PublisherSiteProvider(site)._candidate(
+        RulebookQuery(bgg_id=199561, title='Sagrada'),
+        page_url='https://craniocreations.it/products/sagrada', title='Sagrada',
+        pdf_url='https://craniocreations.it/storage/Sagrada_Rules_EN.pdf',
+        label='Regolamento italiano', bgg_ids=set(), product_context=True,
+    )
+    assert candidate is not None and candidate.language == 'en'
+
+
+def test_flat_official_pdf_filename_preserves_italian_language():
+    from boardgamecompanion.rulebook_providers import _language_from_url, _title_matches
+
+    assert _language_from_url('https://publisher.test/files/Game_Rules_ITA.pdf') == 'it'
+    assert _language_from_url('https://publisher.test/files/Game_Rules_EN.pdf', 'IT') == 'en'
+    query = RulebookQuery(bgg_id=224037, title='Codenames: Duet', verified_titles=('Nome in Codice Duetto',))
+    assert _title_matches(query, 'Nome in Codice Duetto')
+    assert not _title_matches(query, 'Nome in Codice')

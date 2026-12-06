@@ -348,6 +348,8 @@ def _title_matches(query: RulebookQuery, observed: str | None) -> bool:
         in {
             _match_text(query.title),
             _match_text(query.original_title),
+            _match_text(query.italian_title),
+            *(_match_text(title) for title in query.verified_titles),
         }
     )
 
@@ -436,6 +438,11 @@ def _language_from_url(url: str, label: str = "") -> str:
     for part in reversed(parts):
         if part in aliases:
             return aliases[part]
+    from boardgamecompanion.italian_rulebook_search import filename_language
+
+    named = filename_language(url)
+    if named:
+        return named
     clean_label = _match_text(label)
     return aliases.get(clean_label, "und")
 
