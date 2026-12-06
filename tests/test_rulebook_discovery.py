@@ -1467,3 +1467,35 @@ def test_second_line_bgg_runs_after_official_miss_and_remains_review_gated(tmp_p
         "rulebook_org",
     ]
     assert all(item["policy_action"] == "review" for item in result["review_items"])
+
+
+@pytest.mark.parametrize('title,labels,expected', [
+    ('Etherfields', ['Etherfields Rulebook', 'Etherfileds Rulebook', 'Etherfileds Rulebook 2.0'], 'Etherfileds Rulebook 2.0'),
+    ('Nemesis Lockdown', ['Nemesis LD Corebox Rulebook', 'Nemesis LD Corebox Rulebook', 'Nemesis LD Room Sheet'], 'Nemesis LD Corebox Rulebook'),
+    ('Tainted Grail: Kings of Ruin', ['Tainted Grail Rulebook', 'Tainted Grail Rulebook'], 'Tainted Grail Rulebook'),
+])
+def test_awaken_real_catalog_labels_versions_and_spaces(title, labels, expected):
+    catalog = [dict(game=title, category='Rulebooks', title=label,
+                    downloadUrl=f'/images/download/{title.replace(":", "")}/{index} Rules [20 pages].pdf',
+                    flagUrl=f'/images/icons/{"UK" if index == 0 else "IT"}.png')
+               for index, label in enumerate(labels)]
+    q = awaken_query(title=title, original_title=None, verified_titles=(title,))
+    candidates = tuple(awaken_catalog_provider(catalog).discover(q))
+    italian = [item for item in candidates if item.language == 'it']
+    assert len(italian) == 1 and italian[0].title == expected
+    assert italian[0].bgg_id == q.bgg_id and italian[0].confidence == 100
+    assert '%20' in italian[0].url and ' ' not in italian[0].url
+    assert all('Room Sheet' not in item.title for item in candidates)
+
+
+@pytest.mark.parametrize('game,title,label', [
+    ('Nemesis', 'Nemesis: Void Seeders', 'Nemesis VoidSeeders Rulebook'),
+    ('ISS VANGUARD', 'ISS Vanguard: The Lost Fleet', 'ISS Vanguard Lost Fleet Rulebook (13 MB)'),
+])
+def test_awaken_exact_expansion_handles_articles_and_compound_words(game, title, label):
+    catalog = [dict(game=game, category='Rulebooks', title=label,
+                    downloadUrl='/images/download/IT/expansion.pdf', flagUrl='/images/icons/IT.png')]
+    q = awaken_query(title=title, original_title=None, verified_titles=(title,), item_type='boardgameexpansion')
+    candidates = tuple(awaken_catalog_provider(catalog).discover(q))
+    assert len(candidates) == 1
+    assert candidates[0].bgg_id == q.bgg_id and candidates[0].confidence == 100

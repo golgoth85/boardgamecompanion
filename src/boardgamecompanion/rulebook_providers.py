@@ -1091,6 +1091,7 @@ class AwakenRealmsProvider:
             "promo",
             "box",
             "campaign",
+            "the",
         }
     )
     _LANGUAGE_CODES = {
@@ -1176,6 +1177,14 @@ class AwakenRealmsProvider:
 
         if all(any(value in observed for value in variants(token)) for token in suffix_tokens):
             return "exact_suffix"
+        # Publisher labels sometimes join words: "VoidSeeders" vs "Void Seeders".
+        joined = "".join(suffix_tokens)
+        if any(
+            "".join(observed[start:start + size]) == joined
+            for size in range(1, len(suffix_tokens) + 1)
+            for start in range(len(observed) - size + 1)
+        ):
+            return "exact_suffix"
 
         if len(suffix_tokens) >= 2:
             initialism = "".join(token[0] for token in suffix_tokens if token)
@@ -1227,7 +1236,7 @@ class AwakenRealmsProvider:
                 continue
             mode, suffix_tokens = query_match
             try:
-                download_url = canonical_http_url(urljoin(response.url, raw_url))
+                download_url = canonical_http_url(quote(urljoin(response.url, raw_url), safe=":/%?=&"))
             except ValueError:
                 continue
             parts = urlsplit(download_url)
@@ -1248,14 +1257,28 @@ class AwakenRealmsProvider:
         if not matched:
             return ()
 
-        base_title: str | None = None
+        def title_key(title: str) -> str:
+            title = re.sub(r"\([\d.,]+\s*MB\)", "", title, flags=re.I)
+            title = re.sub(r"\b(?:v(?:ersion)?\s*)?\d+(?:\.\d+)*\b", "", title, flags=re.I)
+            return _match_text(title)
+
+        def version(title: str) -> tuple[int, ...]:
+            found = re.search(r"\b(?:v(?:ersion)?\s*)?(\d+(?:\.\d+)+)\b", title, re.I)
+            return tuple(map(int, found[1].split("."))) if found else (0,)
+
+        base_titles: dict[str, str] = {}
+        latest_versions: dict[tuple[str, str], tuple[int, ...]] = {}
         if any(mode == "base" for _, _, mode, _ in matched):
-            title_keys = {
-                _match_text(str(item["title"]))
-                for item, _, mode, _ in matched
-                if mode == "base"
-            }
-            if title_keys:
+            by_language: dict[str, set[str]] = {}
+            for item, download_url, mode, _ in matched:
+                if mode != "base" or not re.search(r"\b(?:rulebook|rules|regolamento|manual)\b", str(item["title"]), re.I):
+                    continue
+                language = self._language(download_url=download_url, flag_url=item.get("flagUrl"))
+                key = title_key(str(item["title"]))
+                by_language.setdefault(language, set()).add(key)
+                pair = (language, key)
+                latest_versions[pair] = max(latest_versions.get(pair, (0,)), version(str(item["title"])))
+            for language, title_keys in by_language.items():
                 by_size = sorted(
                     title_keys,
                     key=lambda value: (len(value.split()), len(value), value),
@@ -1266,7 +1289,7 @@ class AwakenRealmsProvider:
                     if len(value.split()) == minimum_size
                 ]
                 if len(minimum) == 1:
-                    base_title = minimum[0]
+                    base_titles[language] = minimum[0]
 
         candidates: list[RulebookCandidate] = []
         seen: set[tuple[str, str]] = set()
@@ -1280,7 +1303,9 @@ class AwakenRealmsProvider:
             bgg_id: int | None = None
 
             if mode == "base":
-                if base_title is None or _match_text(title) != base_title:
+                language = self._language(download_url=download_url, flag_url=item.get("flagUrl"))
+                key = title_key(title)
+                if key != base_titles.get(language) or version(title) != latest_versions.get((language, key)):
                     continue
                 confidence = 100
                 bgg_id = query.bgg_id
