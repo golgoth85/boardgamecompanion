@@ -3083,18 +3083,6 @@ async function renderCatalog() {
       </section>
     </section>
 
-    <div class="library-actions">
-      <button class="button button-primary" id="scannerButton" type="button">${icon("plus")} Aggiungi gioco</button>
-      <button class="button button-ghost" id="tonightButton" type="button">Cosa giochiamo stasera?</button>
-    </div>
-    <section class="catalog-recent" id="achievementShowcase" aria-labelledby="catalogRecentHeading" hidden>
-      <div class="catalog-recent-head">
-        <h2 class="catalog-recent-title" id="catalogRecentHeading">Giocati di recente</h2>
-        <a class="catalog-recent-all" href="/plays" data-nav>Partite ${icon("arrow-right")}</a>
-      </div>
-      <div class="catalog-recent-list" id="achievementShowcaseGrid"></div>
-    </section>
-
     <section class="catalog-workspace" aria-label="Ludoteca">
       <span id="resultCount" hidden></span>
       <section class="toolbar catalog-simple-search" aria-label="Ricerca catalogo">
@@ -3138,6 +3126,8 @@ async function renderCatalog() {
               ${[["20", "20"], ["50", "50"], ["100", "100"], ["250", "250"], ["all", "Tutti"]].map(([value, label]) => `<option value="${value}" ${state.pageSize === value ? "selected" : ""}>${label}</option>`).join("")}
             </select>
           </label>
+          <button class="button button-ghost catalog-add-button" id="scannerButton" type="button"
+                  aria-label="Aggiungi gioco" title="Aggiungi gioco" aria-haspopup="dialog" aria-controls="scannerDialog">${icon("plus")}</button>
         </div>
       </section>
       ${advancedSearchMarkup(state, {library: true})}
@@ -3166,7 +3156,6 @@ async function renderCatalog() {
     renderStats(stats);
     renderCatalogData(catalog);
     runWhenIdle(() => {
-      void refreshAchievementShowcase();
       void backfillMissingMetadata();
       void checkBggCollectionSyncOnOpen();
     });
@@ -3187,7 +3176,6 @@ async function renderCatalog() {
 
 function bindCatalogControls() {
   document.querySelector("#scannerButton")?.addEventListener("click", openScannerDialog);
-  document.querySelector("#tonightButton")?.addEventListener("click", () => tonightDialog.showModal());
 
   const refreshFrom = (key, value) => {
     state[key] = String(value ?? "").trim();
@@ -6170,26 +6158,6 @@ function trophyGameCard(game, {compact = false} = {}) {
       </span>
     </a>
   `;
-}
-
-async function refreshAchievementShowcase() {
-  const showcase = document.querySelector("#achievementShowcase");
-  const grid = document.querySelector("#achievementShowcaseGrid");
-  if (!showcase || !grid) return;
-  try {
-    const payload = await api(
-      "/api/games?owned=true&item_type=standalone&played=true&sort=played_desc&limit=4&offset=0"
-    );
-    if (!showcase.isConnected || !grid.isConnected) return;
-    if (!payload.items.length) {
-      showcase.hidden = true;
-      return;
-    }
-    showcase.hidden = false;
-    grid.innerHTML = payload.items.map((game) => trophyGameCard(game, {compact: true})).join("");
-  } catch (_) {
-    showcase.hidden = true;
-  }
 }
 
 // ---------------------------------------------------------------------------
