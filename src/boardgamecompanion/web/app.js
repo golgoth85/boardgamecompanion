@@ -3085,7 +3085,7 @@ async function renderCatalog() {
 
     <section class="catalog-workspace" aria-label="Ludoteca">
       <span id="resultCount" hidden></span>
-      <section class="toolbar catalog-simple-search" aria-label="Ricerca catalogo">
+      <section class="toolbar catalog-simple-search catalog-library-search" aria-label="Ricerca catalogo">
         <label class="field search-field">
           <input id="searchInput" type="search" aria-label="Cerca per titolo"
                  placeholder="Cerca un gioco…" value="${escapeHtml(state.q)}" autocomplete="off">

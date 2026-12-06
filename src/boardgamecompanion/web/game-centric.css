@@ -853,6 +853,11 @@
   .catalog-filter-view,.catalog-simple-search .advanced-search-toggle{flex:1 1 8rem;justify-content:center}
   .catalog-density-fields{flex:1 1 8rem}
   .catalog-density-field{flex:1 1 4rem}
+  .catalog-library-search .catalog-type-field,
+  .catalog-library-search .catalog-sort-control{flex:1 1 calc((100% - 5rem)/2);min-width:0}
+  .catalog-library-search .catalog-filter-view{flex:0 0 4.3rem}
+  .catalog-library-search .advanced-search-toggle,
+  .catalog-library-search .catalog-density-fields{flex:1 1 calc(50% - .175rem)}
 }
 @media(max-width:430px){
   .catalog-recent-list{grid-template-columns:1fr}
