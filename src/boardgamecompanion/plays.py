@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from boardgamecompanion.database import Database
+from boardgamecompanion.play_insights import insights
 from boardgamecompanion.personal_state import PersonalStateError, PersonalStateNotFound, _normalize_personal_date
 from boardgamecompanion.players import PlayerProfiles, PlayerResolver, name_key
 from boardgamecompanion.title_search import display_title, metadata_dict
@@ -170,6 +171,7 @@ class PlayLog:
 
     _SELECT = """
         SELECT p.*, g.bgg_id, g.title, e.cover_url, e.metadata_json,
+               g.min_play_time, COALESCE(g.max_play_time, g.playing_time) AS maximum,
                s.duration_minutes AS session_duration_minutes,
                (SELECT COUNT(*) FROM game_plays sp WHERE sp.session_id=p.session_id) AS session_plays
         FROM game_plays p
@@ -687,7 +689,7 @@ class PlayLog:
             ],
         }
 
-    def _stat_plays(self, connection: Any, start: str | None, end: str | None) -> list[dict[str, Any]]:
+    def _stat_plays(self, connection: Any, start: str | None, end: str | None, *, facts=None) -> list[dict[str, Any]]:
         where, params = [], []
         if start:
             where.append("p.played_on>=?")
@@ -699,6 +701,8 @@ class PlayLog:
         plays = []
         for row in connection.execute(self._SELECT + clause + " ORDER BY p.played_on, p.id", params):
             play = self._row(row)
+            if facts is not None and play["bgg_id"] not in facts:
+                facts[play["bgg_id"]] = (row["min_play_time"], row["maximum"], metadata_dict(row["metadata_json"]))
             # Una sessione conta la sua durata una sola volta: si divide fra le partite che la compongono.
             if play["session"]:
                 total = play["session"]["duration_minutes"] or 0
@@ -797,7 +801,9 @@ class PlayLog:
             elif player:
                 profile = resolver.resolve(player)
                 focus = resolver.keys_for(profile["id"]) if profile else {name_key(player)}
-            plays = self._stat_plays(connection, start.isoformat(), end.isoformat())
+            facts = {}
+            plays = self._stat_plays(connection, start.isoformat(), end.isoformat(), facts=facts)
+            advanced = insights(connection, plays, facts, resolver, focus, start.isoformat(), _player_won, _play_decided)
             previous = None
             prev_anchor = next_anchor = None
             if period != "all":
@@ -828,6 +834,7 @@ class PlayLog:
             "first_played_on": first_row,
             "previous": previous,
             "series": series,
+            "advanced": advanced,
             **result,
         }
 

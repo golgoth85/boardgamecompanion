@@ -1,3 +1,5 @@
+import {openTable} from "./table.js";
+import {mountInsights} from "./insights.js";
 import {api} from "./api-client.js";
 import {renderProviderPriority, readProviderPriority, setupCloudProviderControls, setupDescriptionPrompt, applyCloudProviderSettings, cloudProviderPayload} from "./ai-settings.js";
 import {personalStatusLabel, starRatingMarkup} from "./personal-components.js";
@@ -2425,6 +2427,44 @@ const tonightDialog = document.querySelector("#tonightDialog");
 const tonightForm = document.querySelector("#tonightForm");
 const tonightResults = document.querySelector("#tonightResults");
 
+const excludedGames = new Set();
+const restoreGames = document.querySelector("#restoreGames");
+const eveningPeople = document.querySelector("#eveningPeople");
+
+function startTable(game, names = [], count = 0) {
+  openTable(game, names, count, {
+    loadPlayerProfiles, openPlayDialog, ragConflictMarkup, ragReasonText,
+    onSaved: () => location.pathname === `/games/${game.bgg_id}` ? renderDetail(game.bgg_id) : refreshCatalog(),
+  });
+}
+
+async function openEvening() {
+  tonightDialog.showModal();
+  try {
+    const profiles = await loadPlayerProfiles({force: true});
+    const selected = new FormData(tonightForm).getAll("profile");
+    eveningPeople.innerHTML = profiles.map(p => `<label><input type="checkbox" name="profile" value="${p.id}"
+      ${selected.includes(String(p.id)) ? "checked" : ""}> ${escapeHtml(p.name)}</label>`).join("");
+  } catch { eveningPeople.textContent = "Profili non disponibili. Indica il numero di giocatori."; }
+}
+
+tonightForm.addEventListener("change", event => {
+  const count = tonightForm.elements.players;
+  const n = new FormData(tonightForm).getAll("profile").length;
+  if (event.target.name === "profile") {
+    if (n > 20) { event.target.checked = false; return; }
+    count.value = n || "";
+  }
+  count.min = Math.max(1, n);
+  tonightForm.elements.minutes.required = tonightForm.elements.style.value === "pair";
+  tonightResults.replaceChildren();
+});
+restoreGames.onclick = () => {
+  excludedGames.clear();
+  restoreGames.hidden = true;
+  tonightForm.requestSubmit();
+};
+
 function tonightReason(game, players) {
   const fit = {
     ideal: `Ideale in ${players} secondo il sondaggio BGG`,
@@ -2438,8 +2478,12 @@ function tonightReason(game, players) {
   const weight = game.bgg.average_weight
     ? `Complessità ${formatNumber(game.bgg.average_weight, 2)} / 5` : "Complessità sconosciuta";
   const language = game.bgg.language_dependence ? languageDependenceText(game.bgg.language_dependence) : "Dipendenza dalla lingua sconosciuta";
-  const history = game.last_play ? `Ultima partita: ${playDate(game.last_play)}` : "Nessuna partita nel diario";
-  return [fit, box, duration === "—" ? "Durata sconosciuta" : duration, weight, language, history].filter(Boolean).join(" · ");
+  const past = game.history;
+  const shared = past?.plays
+    ? `${past.plays} ${past.plays === 1 ? "partita" : "partite"} con questi criteri · ultima il ${playDate(past.last)}`
+    : game.last_play ? "Mai registrato con questi criteri" : "Nessuna partita nel diario";
+  const timing = past?.timed ? `Media ${past.average} min su ${past.timed} ${past.timed === 1 ? "partita" : "partite"}` : "";
+  return [timing, shared, fit, box, duration === "—" ? "Durata sconosciuta" : duration, weight, language].filter(Boolean).join(" · ");
 }
 
 async function showTonightSuggestions(event) {
@@ -2448,35 +2492,54 @@ async function showTonightSuggestions(event) {
   if (button.disabled) return;
   button.disabled = true;
   const params = new URLSearchParams();
-  for (const [key, value] of new FormData(tonightForm)) if (value) params.set(key, value);
+  for (const [key, value] of new FormData(tonightForm)) if (value) params.append(key, value);
+  for (const id of excludedGames) params.append("exclude", id);
+  const names = params.getAll("profile").map(id => profileById(id)?.name).filter(Boolean);
+  const count = Math.max(names.length, Number(params.get("players")));
+  if (count) params.set("players", count);
+  const pair = params.get("style") === "pair";
   tonightResults.innerHTML = '<p class="muted">Cerco nella ludoteca…</p>';
   try {
     const result = await api(`/api/library/tonight?${params}`);
-    if (!tonightDialog.open) return;
-    const labels = {players: "giocatori", minutes: "minuti disponibili", weight: "complessità", language: "dipendenza dalla lingua"};
+    if (!tonightDialog.open || !tonightResults.firstChild) return;
+    const labels = {mood: "serata", players: "giocatori", minutes: "minuti disponibili", weight: "complessità", language: "dipendenza dalla lingua"};
     const hint = !result.owned_standalone ? "Aggiungi un gioco base alla ludoteca."
+      : pair && result.eligible ? "Non ci sono due giochi che rientrano nel tempo indicato."
+      : !result.relaxable.length && !result.relax_together?.length ? "Ripristina i giochi esclusi."
       : result.relaxable.length
         ? `Puoi allentare il filtro ${result.relaxable.map((key) => labels[key]).join(" oppure ")}.`
         : `Puoi allentare insieme ${(result.relax_together || []).map((key) => labels[key]).join(" e ")}.`;
-    tonightResults.innerHTML = result.items.length ? result.items.map((game) => `
+    tonightResults.innerHTML = result.items.length ? (pair ? `<strong>Totale stimato · ${result.items.reduce((sum,g) => sum + g.estimate, 0)} min</strong>` : "") + result.items.map((game) => `
       <article class="tonight-choice">
-        ${scannerCoverImage(game.bgg_id, game.bgg_metadata?.cover_url)}
+        ${game.bgg_metadata?.cover_url ? scannerCoverImage(game.bgg_id, game.bgg_metadata.cover_url) : ""}
         <div>
           <h3>${escapeHtml(game.title)}</h3>
           <p class="muted">${escapeHtml(tonightReason(game, params.get("players")))}</p>
           <div class="library-actions">
+            <button type="button" class="button button-primary" data-table="${game.bgg_id}">Al tavolo</button>
+            <button type="button" class="button button-ghost" data-skip="${game.bgg_id}">Escludi</button>
             <a class="button button-ghost" href="/games/${game.bgg_id}" data-nav>Apri scheda</a>
             ${game.rulebook_id ? `<a class="button button-ghost" href="/api/documents/${encodeURIComponent(game.rulebook_id)}/file" target="_blank" rel="noopener noreferrer">Apri regolamento</a>` : ""}
             <button class="button button-ghost" type="button" data-tonight-play="${game.bgg_id}">Registra partita</button>
           </div>
         </div>
       </article>`).join("") : `<p>Nessun gioco soddisfa i vincoli scelti. ${escapeHtml(hint)}</p>`;
+    tonightResults.scrollIntoView({block: "nearest"});
+    tonightResults.querySelectorAll("[data-skip]").forEach(b => b.onclick = () => {
+      excludedGames.add(b.dataset.skip);
+      restoreGames.hidden = false;
+      tonightForm.requestSubmit();
+    });
+    tonightResults.querySelectorAll("[data-table]").forEach(b => b.onclick = () => {
+      tonightDialog.close();
+      startTable(result.items.find(g => g.bgg_id === Number(b.dataset.table)), names, count);
+    });
     tonightResults.querySelectorAll("a[data-nav]").forEach((link) => link.addEventListener("click", () => tonightDialog.close()));
     tonightResults.querySelectorAll("[data-tonight-play]").forEach((control) => {
       control.addEventListener("click", () => {
         const game = result.items.find((item) => item.bgg_id === Number(control.dataset.tonightPlay));
         tonightDialog.close();
-        void openPlayDialog({bggId: game.bgg_id, title: game.title, onSaved: () => refreshCatalog()});
+        void openPlayDialog({bggId: game.bgg_id, title: game.title, players: names.map(name => ({name})), count, onSaved: () => refreshCatalog()});
       });
     });
   } catch (error) {
@@ -3065,7 +3128,7 @@ async function renderCatalog() {
   app.innerHTML = `
     <section class="page-header catalog-page-header">
       <div class="page-header-copy">
-        <h1>Ludoteca</h1>
+        <div class="evening-row"><h1>Ludoteca</h1><button class="button button-ghost" type="button" id="tonightButton">Cosa giochiamo stasera?</button></div>
         <p class="muted catalog-page-summary">La tua collezione, le partite giocate e i regolamenti raccolti</p>
         ${activeFacet ? `
           <div class="catalog-hero-actions">
@@ -3137,6 +3200,7 @@ async function renderCatalog() {
       <nav class="pagination" id="pagination" aria-label="Paginazione"></nav>
     </section>
   `;
+  document.querySelector("#tonightButton").addEventListener("click", openEvening);
 
   bindCatalogControls();
   const requestedPath = window.location.pathname;
@@ -4201,6 +4265,7 @@ async function renderDetail(bggId) {
                 <a class="game-play-count" id="gamePlaysCount" href="/plays?game=${game.bgg_id}" data-nav hidden
                    title="Apri il diario delle partite di questo gioco"></a>
               </div>
+              <button type="button" class="button button-ghost" id="gameTable">Al tavolo</button>
               <a class="game-quick-rulebook" id="gameQuickRulebook" target="_blank" rel="noopener noreferrer" hidden aria-label="Apri regolamento" title="Apri regolamento">${icon("book")}<span>Apri regolamento</span></a>
               ${collection.own ? "" : `<button class="button button-ghost" id="addToLibrary" type="button">${icon("plus")} Aggiungi alla ludoteca</button>`}
               <button class="game-state-icon ${game.progress?.completed ? "completion-button is-completed" : "completion-button"}"
@@ -4367,6 +4432,7 @@ async function renderDetail(bggId) {
     ensureGameDescription(game.bgg_id);
     void loadRelevantExpansions(game.bgg_id);
     void refreshGamePlayCount(game, importedPlays);
+    document.querySelector("#gameTable").onclick = () => startTable(game);
     document.querySelector("#gameAddPlay")?.addEventListener("click", () => {
       void openPlayDialog({
         bggId: game.bgg_id,
@@ -6882,7 +6948,7 @@ function playerRowsData() {
 }
 
 function syncPlayerCount() {
-  const named = playIsMultiple() ? sessionParticipants().length : playerRowsData().length;
+  const named = Math.max(playDialogContext.count || 0, playIsMultiple() ? sessionParticipants().length : playerRowsData().length);
   playDialog.querySelector("#playAutoCount").textContent = named ? `${named} ${named === 1 ? "giocatore" : "giocatori"}` : "";
   renderPlayRounds();
 }
@@ -6968,11 +7034,11 @@ function applyPlayDefaults(defaults, {copy}) {
   });
 }
 
-async function openPlayDialog({bggId = null, title = "", play = null, players = null, group = null, onSaved = null} = {}) {
+async function openPlayDialog({bggId = null, title = "", play = null, players = null, group = null, duration = null, count = 0, onSaved = null} = {}) {
   ensurePlayDialog();
   try { await loadPlayerProfiles(); } catch (_) { /* il modulo funziona anche senza profili */ }
   const context = {bggId: play ? Number(play.bgg_id) : (bggId ? Number(bggId) : null), play, group, onSaved, defaults: null, modeTouched: false, rounds: [], playerSeq: 0,
-    presetPlayers: Boolean(players?.length),
+    count, presetPlayers: Boolean(players?.length || count || duration),
     sessionRequestId: Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("")};
   context.fixed = Boolean(context.bggId);
   playDialogContext = context;
@@ -7010,6 +7076,7 @@ async function openPlayDialog({bggId = null, title = "", play = null, players = 
   } else {
     setPlayLocation("");
     setPlayers(players || []);
+    playDialog.querySelector("#playDuration").value = duration || "";
   }
   const roundCount = playDialog.querySelector("#playRoundCount");
   roundCount.max = String(group?.length || 20);
@@ -7067,7 +7134,7 @@ async function savePlay() {
   const payload = {
     played_on: dateInput.value,
     players,
-    player_count: Math.max(context.play?.player_count || 0, players.length) || null,
+    player_count: Math.max(context.play?.player_count || context.count || 0, players.length) || null,
     duration_minutes: number("#playDuration"),
     activity: text("#playActivity"),
     play_mode: playDialog.querySelector("#playMode").value,
@@ -7371,6 +7438,7 @@ async function renderPlayStats(root, {playerId = null, player = "", onSaved = nu
         ? `<div class="play-kpi"><span>Vittorie</span><strong>${formatNumber(totals.wins, 0)}</strong><small class="play-kpi-delta">${rate === null ? "nessun esito registrato" : `${rate}% delle ${formatNumber(totals.decided, 0)} con esito`}</small></div>`
         : `<div class="play-kpi"><span>Giocatori</span><strong>${formatNumber(totals.players, 0)}</strong></div>`}
     </div>
+    <div data-insights></div>
     ${stats.series.length ? `
       <section class="play-stats-block play-stats-chart-block">
         <div class="play-stats-block-head">
@@ -7393,6 +7461,10 @@ async function renderPlayStats(root, {playerId = null, player = "", onSaved = nu
       <h2>Partite del periodo</h2>
       <div class="plays-log" data-stats-diary>${totals.plays ? skeletons() : '<p class="play-empty">Nessuna partita in questo periodo.</p>'}</div>
     </section>`;
+  mountInsights(root.querySelector("[data-insights]"), stats, {focus, playHours, playDate, showYear: () => {
+    state.period = "year";
+    rerender();
+  }});
   const rerender = () => void renderPlayStats(root, {playerId, player, onSaved});
   root.querySelectorAll("[data-stats-period]").forEach((button) => button.addEventListener("click", () => {
     state.period = button.dataset.statsPeriod;

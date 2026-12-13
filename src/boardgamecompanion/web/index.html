@@ -617,8 +617,9 @@
       <button class="icon-button" id="closeTonight" type="button" aria-label="Chiudi proposte">×</button>
     </div>
     <form id="tonightForm">
+      <div id="eveningPeople" class="evening-row"></div>
       <div class="settings-grid">
-        <label class="settings-field"><span>Giocatori</span><input name="players" type="number" min="1" max="99" step="1" placeholder="Qualsiasi"></label>
+        <label class="settings-field"><span>Giocatori totali</span><input name="players" type="number" min="1" max="99" step="1" placeholder="Qualsiasi"></label>
         <label class="settings-field"><span>Minuti disponibili</span><input name="minutes" type="number" min="1" max="1440" step="1" placeholder="Qualsiasi"></label>
         <label class="settings-field"><span>Complessità</span><select name="weight">
           <option value="">Qualsiasi</option><option value="light">Leggera</option><option value="medium">Media</option><option value="heavy">Alta</option>
@@ -626,8 +627,17 @@
         <label class="settings-field"><span>Dipendenza massima dalla lingua</span><select name="language">
           <option value="">Qualsiasi</option><option value="1">Nessuna</option><option value="2">Poca</option><option value="3">Moderata</option><option value="4">Alta</option>
         </select></label>
+        <label class="settings-field"><span>Serata</span><select name="mood">
+          <option value="">Qualsiasi</option><option value="relaxed">Rilassante · leggeri</option>
+          <option value="cooperative">Cooperativa</option><option value="competitive">Competitiva</option>
+          <option value="new">Mai registrati in questo gruppo</option>
+        </select></label>
+        <label class="settings-field"><span>Proposta</span><select name="style">
+          <option value="">Tre alternative</option><option value="pair">Due giochi in sequenza</option>
+          <option value="surprise">Sorprendimi</option>
+        </select></label>
       </div>
-      <div class="dialog-actions"><button class="button button-primary" type="submit">Trova giochi</button></div>
+      <div class="dialog-actions"><button hidden class="button button-ghost" id="restoreGames" type="button">Ripristina esclusi</button><button class="button button-primary" type="submit">Trova giochi</button></div>
     </form>
     <div id="tonightResults" class="tonight-results" aria-live="polite"></div>
   </dialog>

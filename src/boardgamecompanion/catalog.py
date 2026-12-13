@@ -8,6 +8,8 @@ from functools import lru_cache
 from typing import Any
 
 from boardgamecompanion.database import Database
+from boardgamecompanion.evening import group_history, select_games
+from boardgamecompanion.plays import suggested_play_mode
 from boardgamecompanion.explore_groups import group_definitions, group_key, valid_group_keys
 from boardgamecompanion.title_search import (
     alternate_titles,
@@ -1390,9 +1392,14 @@ class Catalog:
     def tonight(
         self, *, players: int | None, minutes: int | None,
         weight: str | None, language: int | None,
+        profiles: tuple[int, ...] = (), exclude: tuple[int, ...] = (),
+        mood: str | None = None, style: str | None = None,
     ) -> dict[str, Any]:
         """Proposte locali con vincoli verificabili e dati mancanti espliciti."""
         with self.database.connect() as connection:
+            ids = set(profiles)
+            players = max(players or 0, len(ids)) or None
+            history = group_history(self.database, connection, ids, players)
             rows = connection.execute(
                 f"""
                 {self._select_sql()},
@@ -1410,15 +1417,22 @@ class Catalog:
         alternatives: set[str] = set()
         fewest_misses: list[str] = []
         for row in rows:
+            if row["bgg_id"] in exclude:
+                continue
             metadata = _metadata_from_row(row)
             game = _game_dict(row, metadata=metadata)
             raw_language = row["bgg_language_dependence"] or metadata.get("bgg_language_dependence")
             facts = explore_facts({**dict(row), "bgg_language_dependence": raw_language}, game["title"])
             box_min, box_max = facts["min_players"], facts["max_players"]
             box_known = bool(box_min and box_max)
+            past = history[game["bgg_id"]]
+            estimate = past.get("average") or facts["minutes"]
+            mode = suggested_play_mode(metadata)
             filters = {
                 "players": players is None or (box_known and box_min <= players <= box_max),
-                "minutes": minutes is None or explore_fact_match(facts, "max_minutes", minutes),
+                "minutes": minutes is None or (estimate is not None and estimate <= minutes),
+                "mood": not mood or mood == mode or (mood == "new" and not past["plays"])
+                    or (mood == "relaxed" and explore_fact_match(facts, "weight", "light")),
                 "weight": weight is None or explore_fact_match(facts, "weight", weight),
                 "language": language is None or (facts["language"] is not None and language_band(facts["language"]) <= language),
             }
@@ -1444,13 +1458,16 @@ class Catalog:
             priority = {"ideal": 0, "recommended": 1, "supported": 2, "box": 2, "unknown": 3}
             game["bgg"]["language_dependence"] = raw_language
             game.update(player_fit=fit, last_play=row["last_play"], rulebook_id=row["rulebook_id"])
-            found.append(((priority[fit], row["last_play"] or "", facts["sort"]), game))
+            game.update(history=past, estimate=estimate)
+            # A parità di compatibilità, alterna i giochi meno recenti del gruppo.
+            last = past["last"] if ids else row["last_play"]
+            found.append(((priority[fit], last or "", facts["sort"]), game))
         found.sort(key=lambda item: item[0])
         return {
-            "items": [game for _, game in found[:3]],
+            "items": select_games([game for _, game in found], style, minutes),
             "relaxable": sorted(alternatives),
             "relax_together": [] if alternatives else fewest_misses,
-            "owned_standalone": len(rows),
+            "owned_standalone": len(rows), "eligible": len(found),
         }
 
     def assistant_candidates(self, *, limit: int = 220) -> list[dict[str, Any]]:

@@ -1297,10 +1297,19 @@ def library_tonight(
     minutes: int | None = Query(default=None, ge=1, le=1440),
     weight: Literal["light", "medium", "heavy"] | None = None,
     language: int | None = Query(default=None, ge=1, le=4),
+    profile: list[int] | None = Query(None, max_length=20),
+    exclude: list[int] | None = Query(None, max_length=200),
+    mood: Literal["competitive", "cooperative", "new", "relaxed"] | None = None,
+    style: Literal["surprise", "pair"] | None = None,
 ) -> dict[str, Any]:
+    if style == "pair" and not minutes:
+        raise HTTPException(status_code=422, detail="Indica i minuti per scegliere due giochi.")
     database = get_database()
     database.initialize()
-    return Catalog(database).tonight(players=players, minutes=minutes, weight=weight, language=language)
+    return Catalog(database).tonight(
+        players=players, minutes=minutes, weight=weight, language=language,
+        profiles=tuple(profile or ()), exclude=tuple(exclude or ()), mood=mood, style=style,
+    )
 
 
 @app.get("/api/games/{bgg_id}", tags=["catalog"])

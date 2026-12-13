@@ -97,6 +97,7 @@ def test_static_assets_are_served(tmp_path: Path) -> None:
         css = client.get("/static/app.css")
         extra_css = client.get("/static/game-centric.css")
         js = client.get("/static/app.js")
+        modules = {name: client.get(f"/static/{name}") for name in ("table.js", "insights.js")}
         zxing = client.get("/static/zxing-browser-0.2.1.min.js")
 
     assert css.status_code == 200
@@ -126,8 +127,14 @@ def test_static_assets_are_served(tmp_path: Path) -> None:
     assert "tutorial-video-frame" in js.text
     assert "scannerPhotoCanvas" in js.text
     assert "result.auto_match" in js.text
-    assert 'aria-label="Scansiona barcode"' in js.text
-    assert '<span aria-hidden="true">+</span>' in js.text
+    assert 'id="scannerButton"' in js.text
+    assert 'aria-label="Aggiungi gioco"' in js.text
+    assert 'aria-controls="scannerDialog">${icon("plus")}' in js.text
+    assert 'id="tonightButton"' in js.text
+    assert 'id="gameTable"' in js.text
+    for module, response in modules.items():
+        assert f'from "./{module}"' in js.text
+        assert response.status_code == 200
     assert "aspect-ratio: 4 / 3" in css.text
     assert "-webkit-line-clamp: 2" in css.text
     assert zxing.status_code == 200
