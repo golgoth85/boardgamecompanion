@@ -2,17 +2,20 @@
 
 Ramo operativo `main`. Riordino documentale del 18 dicembre 2026.
 
-Aggiornamento: 2026-12-13. Fase: P8A completata (schema 31 in produzione); revisione UI generale in PR; uniformità UI Ludoteca/Catalogo/scheda e Assistente AI distribuiti. Restano le attività residue sotto.
+Aggiornamento: 2026-12-22. Fase: P8A completata (schema 31 in produzione); revisione UI generale in PR; uniformità UI Ludoteca/Catalogo/scheda e Assistente AI distribuiti. Restano le attività residue sotto.
 
 ## Stato
 Ludoteca per gioco, aggiunta tramite barcode, ricerca e acquisizione regolamenti e RAG sono implementati. Main comprende provider AI aggiuntivi, ricerca DeepSeek/Groq secondo ruolo e descrizioni AI dei giochi. Per contratti di fase e attività di prodotto resta `docs/ROADMAP.md`; architettura in `docs/ARCHITECTURE.md`.
 
 ## Ultimo intervento
 
-- **2026-12-13, Stasera, Al tavolo e Wrapped**. Distribuito `4524343` su main, schema 31 invariato. La Ludoteca propone giochi per profili presenti e numero totale, con durata media del gruppo quando disponibile, filtri per tipo di serata, esclusioni, sorpresa e combinazioni di due titoli. Dalle proposte e dalla scheda si apre il tavolo con cronometro, punteggi, primo giocatore, consultazione dei documenti e conferma nel diario. Bozza e scheda rapida con citazioni e correzioni rimangono nel browser. In Partite → Statistiche si trovano tempi, punteggi, duelli, serie, copertura, generi e meccaniche. Il prezzo per il calcolatore è temporaneo. Anno aggiunge calendario e Wrapped PNG.
-  - Passata la suite applicativa con `python3 scripts/ci_local.py --skip-e2e`. Playwright Python assente. Prove mirate con ui-node su istanza isolata a 1440×900, 1280×850 e 390×844, salvataggi sintetici, risposte documentali simulate, ripresa del tavolo e download PNG. Dopo il riavvio controllati health, asset, proposte e coerenza dei totali annuali, poi percorso mobile in sola lettura. Backup del codice in `/workspace/_prod/BoardGameCompanion/boardgamecompanion.backup-serata-20261213-4524343`.
+- **2026-12-22, nuova UI per Ludoteca, scheda gioco e Partite, con ritorno alla precedente**. Distribuito `500a491` su main, schema 31 invariato. Ludoteca con scatole intere e centrate su una mensola (voto ed espansioni restano sulla copertina), filtri rapidi Giocati/Mai giocati e grandezza regolabile. Scheda gioco a schede (Panoramica, Regole, Partite, Espansioni, Video), su schermo largo con testata a tutta larghezza. Diario a riquadri per gioco e giorno, stesso fondo blu.
+  - La UI precedente si riattiva da «Torna alla UI precedente» nel menu o da Impostazioni → Generale → Visualizzazione; vale per dispositivo (`localStorage` `bgc.ui`). Ha gli stessi dati e le stesse funzioni.
+  - Passata la suite applicativa. DOM e stili calcolati della UI precedente identici alla produzione su 11 pagine a 1440 e 390 px. E2E eseguiti con Playwright Python in cartella temporanea: 60 passati, compresi i 5 nuovi; 8 falliti, gli stessi già su `009ffe6`. Backup del codice in `/workspace/_prod/BoardGameCompanion/boardgamecompanion.backup-ui-copertine-20261222-500a491`.
 
 ## Attività aperte
+- Otto E2E falliscono da prima della nuova UI (classifiche, sala trofei, suggerimenti, voto personale, liste/wishlist, tre del registro partite): aggiornarli o correggere il codice.
+- UI precedente, vista a lista da telefono: le righe usano le colonne del desktop e i titoli risultano tagliati. Corretto solo nella nuova.
 - Accettazione fisica Wake-on-LAN soltanto col PC predisposto dal proprietario: spento/sleep → risveglio → LM Studio pronto → operazione richiesta riuscita. Non attivarlo come prova documentale.
 - Regolamenti ufficiali IT/EN al posto dei ripieghi, solo con identità esatta e provenienza verificata.
 - Volume/retention delle notifiche e ulteriori priorità di prodotto da docs/ROADMAP.
