@@ -956,10 +956,39 @@ async function loadReferenceDescription(bggId) {
   }
 }
 
+// Titolo non posseduto: stessa testata della scheda gioco, senza le parti che richiedono il possesso.
+function newReferenceMarkup(item, game, type) {
+  const cover = item.image_url || item.thumbnail_url ? coverSrc(item.bgg_id) : "";
+  const rank = Number(item.rank) > 0 ? `#${formatNumber(item.rank, 0)} su BGG` : "";
+  return `
+    ${detailBackLink("/bgg", "Torna al catalogo")}
+    <section class="nu-game is-reference" data-box-host>
+      ${newHeroCover(cover, item.name)}
+      <header class="nu-game-head">
+        <div class="nu-game-title">
+          <h1>${escapeHtml(item.name)}</h1>
+          <p class="nu-game-meta">${[item.year_published, type, "Non in ludoteca", rank].filter(Boolean).map((part) => `<span>${escapeHtml(part)}</span>`).join("")}</p>
+        </div>
+        ${newFactsMarkup(game, item.details?.player_poll)}
+        <div class="nu-actions nu-labelled-actions">${referenceActionButtons(item)}</div>
+      </header>
+      ${newGameMore(game, game.bgg_metadata.categories, game.bgg_metadata.mechanics)}
+      <div class="nu-game-panels">
+        <section class="game-description-panel">
+          ${referenceDescriptionMarkup(item)}
+          <div class="game-description-actions">
+            <button class="game-description-toggle" id="toggleDescription" type="button" aria-expanded="false" aria-controls="referenceDescriptionText" hidden>Leggi tutto</button>
+          </div>
+        </section>
+      </div>
+    </section>
+  `;
+}
+
 async function renderReferenceDetail(bggId) {
   app.innerHTML = `
     ${detailBackLink("/bgg", "Torna al catalogo")}
-    <section class="game-page game-page-loading">
+    <section class="game-page game-page-loading ${isNewUi() ? "nu-game-loading" : ""}">
       <div class="game-summary-rail"><div class="skeleton"></div></div>
       <div class="game-main"><div class="skeleton"></div></div>
     </section>
@@ -978,7 +1007,7 @@ async function renderReferenceDetail(bggId) {
     const details = item.details || {};
     const type = item.is_expansion ? "Espansione" : "Gioco base";
     const cover = item.image_url || item.thumbnail_url;
-    app.innerHTML = `
+    const classicMarkup = () => `
       ${detailBackLink("/bgg", "Torna al catalogo")}
 
       <section class="game-page game-centric-detail">
@@ -1026,6 +1055,8 @@ async function renderReferenceDetail(bggId) {
         </article>
       </section>
     `;
+    app.innerHTML = isNewUi() ? newReferenceMarkup(item, game, type) : classicMarkup();
+    if (isNewUi()) setupDescriptionClamp();
     bindWishlistActions(app);
     bindReferenceActions(app);
     if (item.description) void loadReferenceDescription(item.bgg_id);
@@ -2933,22 +2964,32 @@ function shortExpansionTitle(title, baseTitle) {
   return text.slice(baseTitle.length).replace(/^[\s:–—-]+/, "") || text;
 }
 
+// Copertina nelle sue proporzioni, senza ritagli.
+function boxMarkup(bggId, title, hasCover = true) {
+  return `<span class="nu-box">${hasCover
+    ? `<img src="${coverSrc(bggId)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+    : `<span class="cover-initials">${escapeHtml(initials(title))}</span>`}</span>`;
+}
+
 // Nuova Ludoteca: la scatola intera appoggiata sulla mensola, con voto ed espansioni sulla copertina.
-function shelfCard(game, expansions = []) {
+function shelfCard(game, expansions = [], {reference = null} = {}) {
   const weight = Number(game.bgg?.average_weight) || 0;
   const ownedExpansionCount = expansions.filter((item) => item.collection?.own).length;
   const groupId = `game-group-${game.bgg_id}`;
   const expanded = state.expandedGameGroups.has(String(game.bgg_id));
   const duration = timeText(game);
+  const open = gameOpenAttributes(game, reference);
+  const rank = reference && Number(game.bgg?.rank) > 0 ? Number(game.bgg.rank) : 0;
   return `
-    <article class="nu-cell" data-game-id="${game.bgg_id}" data-box-host>
-      <a class="nu-cell-link" href="/games/${game.bgg_id}" data-nav aria-label="Apri ${escapeHtml(game.title)}">
+    <article class="nu-cell ${reference ? "is-reference" : ""}" data-game-id="${game.bgg_id}" data-box-host>
+      <${open.tag} class="nu-cell-link" ${open.attrs} aria-label="Apri ${escapeHtml(game.title)}">
         <span class="nu-stand"><span class="nu-box">
           ${game.bgg_metadata?.cover_url
             ? `<img src="${coverSrc(game.bgg_id)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
             : `<span class="cover-initials">${escapeHtml(initials(game.title))}</span>`}
           ${bggRatingBadge(game.bgg)}
-          ${game.item_type === "expansion" ? '<span class="badge card-badge">Espansione</span>' : ""}
+          ${rank ? `<span class="card-rank" title="Posizione nella classifica BGG">#${formatNumber(rank, 0)}</span>`
+            : game.item_type === "expansion" ? '<span class="badge card-badge">Espansione</span>' : ""}
         </span></span>
         <strong class="nu-cell-title" title="${escapeHtml(game.title)}">${escapeHtml(game.title)}</strong>
         <span class="nu-cell-data">
@@ -2957,15 +2998,17 @@ function shelfCard(game, expansions = []) {
           ${weight ? `<span class="nu-weight" title="Peso ${formatNumber(weight, 2)} su 5">${icon("weight")}${formatNumber(weight, 2)}</span>` : ""}
         </span>
         ${game.progress?.rating ? `<span class="nu-cell-rating">Il tuo voto ${starRatingMarkup(game.progress.rating, {compact: true})}</span>` : ""}
-      </a>
+      </${open.tag}>
       <div class="nu-stand nu-stand-over"><div class="nu-box-over">
         ${expansions.length ? `
           <button class="expansion-count-badge" type="button" data-expansion-toggle="${game.bgg_id}"
                   aria-controls="${groupId}" aria-expanded="${expanded ? "true" : "false"}"
                   aria-label="Espansioni: ${ownedExpansionCount} possedute su ${expansions.length}"
                   title="${ownedExpansionCount} espansioni possedute su ${expansions.length}">${ownedExpansionCount}</button>` : ""}
-        <button class="nu-quick" type="button" data-quick-play="${game.bgg_id}" data-play-title="${escapeHtml(game.title)}"
-                aria-label="Registra una partita a ${escapeHtml(game.title)}" title="Registra partita">${icon("plus")}</button>
+        ${reference
+          ? `<span class="nu-reference-actions">${referenceActionButtons(reference)}</span>`
+          : `<button class="nu-quick" type="button" data-quick-play="${game.bgg_id}" data-play-title="${escapeHtml(game.title)}"
+                aria-label="Registra una partita a ${escapeHtml(game.title)}" title="Registra partita">${icon("plus")}</button>`}
       </div></div>
       ${expansions.length ? `
         <div class="expansion-drawer" id="${groupId}" ${expanded ? "" : "hidden"}>
@@ -2973,6 +3016,22 @@ function shelfCard(game, expansions = []) {
         </div>` : ""}
     </article>
   `;
+}
+
+// Griglia di giochi fuori dalla Ludoteca: mensola nella nuova UI, card in quella precedente.
+function gameTile(game, options = {}) {
+  return isNewUi() ? shelfCard(game, [], options) : gameCard(game, [], options);
+}
+
+function tileGridClass(classic) {
+  return isNewUi() ? "catalog-results nu-shelf" : `catalog-results catalog-results-cards ${classic}`;
+}
+
+function bindQuickPlay(root, onSaved) {
+  root.querySelectorAll("[data-quick-play]").forEach((button) => {
+    button.addEventListener("click", () => void openPlayDialog({
+      bggId: Number(button.dataset.quickPlay), title: button.dataset.playTitle, onSaved}));
+  });
 }
 
 function gameListRow(game, expansions = [], isExpansion = false, {reference = null} = {}) {
@@ -3296,9 +3355,7 @@ function newCatalogMarkup(activeFacet) {
                   title="${ascending ? "Ordine crescente" : "Ordine decrescente"}">${icon(ascending ? "caret-up" : "caret-down")}</button>
         </div>
         ${advancedSearchToggleMarkup(state)}
-        <label class="nu-size" id="coverSizeField" title="Grandezza delle copertine" ${cards ? "" : "hidden"}>
-          <input id="coverSize" type="range" min="${COVER_SIZE.min}" max="${COVER_SIZE.max}" step="${COVER_SIZE.step}" value="${state.coverSize}" aria-label="Grandezza delle copertine">
-        </label>
+        ${coverSizeMarkup(cards)}
         <div class="catalog-view-switch nu-switch" role="group" aria-label="Vista catalogo">
           <button class="view-switch-button ${cards ? "is-active" : ""}" id="cardViewButton" type="button"
                   aria-label="Copertine" title="Copertine" aria-pressed="${cards}">${icon("catalog")}</button>
@@ -3337,10 +3394,20 @@ function bindNewCatalogControls() {
       field.dispatchEvent(new Event("change"));
     });
   });
+  bindCoverSize("#catalogGrid");
+}
+
+function coverSizeMarkup(visible) {
+  return `<label class="nu-size" id="coverSizeField" title="Grandezza delle copertine" ${visible ? "" : "hidden"}>
+    <input id="coverSize" type="range" min="${COVER_SIZE.min}" max="${COVER_SIZE.max}" step="${COVER_SIZE.step}" value="${state.coverSize}" aria-label="Grandezza delle copertine">
+  </label>`;
+}
+
+function bindCoverSize(gridSelector) {
   const size = document.querySelector("#coverSize");
   size?.addEventListener("input", () => {
     state.coverSize = Number(size.value);
-    document.querySelector("#catalogGrid")?.style.setProperty("--cover-size", `${state.coverSize}px`);
+    document.querySelector(gridSelector)?.style.setProperty("--cover-size", `${state.coverSize}px`);
   });
   size?.addEventListener("change", () => window.localStorage.setItem("bgc.coverSize", String(state.coverSize)));
 }
@@ -3716,10 +3783,7 @@ function renderCatalogData(catalog) {
     } else {
       const card = isNewUi() ? shelfCard : gameCard;
       grid.innerHTML = groups.map(({game, expansions}) => card(game, expansions)).join("");
-      grid.querySelectorAll("[data-quick-play]").forEach((button) => {
-        button.addEventListener("click", () => void openPlayDialog({
-          bggId: Number(button.dataset.quickPlay), title: button.dataset.playTitle, onSaved: () => refreshCatalog()}));
-      });
+      bindQuickPlay(grid, () => refreshCatalog());
     }
     bindExpansionToggles();
     bindCatalogSortHeaders();
@@ -4373,12 +4437,50 @@ const GAME_TABS = [
 // La scheda aperta resta tale quando la pagina dello stesso gioco si ridisegna (voto, partita, documento).
 const openGameTab = {bggId: null, tab: "panoramica"};
 
+function newHeroCover(cover, title) {
+  return `
+      <div class="nu-ambient" aria-hidden="true" ${cover ? `style="--cover:url('${escapeHtml(cover)}')"` : ""}></div>
+      <div class="nu-game-cover game-summary-cover">
+        <div class="detail-cover nu-box">
+          ${cover
+            ? `<img class="cover-image" src="${cover}" alt="Cover di ${escapeHtml(title)}" referrerpolicy="no-referrer">`
+            : `<span class="cover-initials">${escapeHtml(initials(title))}</span>`}
+        </div>
+      </div>`;
+}
+
+function newFactsMarkup(game, poll) {
+  const bgg = game.bgg || {};
+  const voters = Number(bgg.users_rated) || 0;
+  return `
+        <dl class="nu-facts">
+          ${playerChartMarkup(game, poll)}
+          <div><dt>Durata</dt><dd>${escapeHtml(timeText(game))}</dd></div>
+          <div><dt>Complessità</dt><dd>${bgg.average_weight ? `${formatNumber(bgg.average_weight, 2)} <small>/ 5</small>` : "—"}</dd></div>
+          <div class="nu-fact-rating"><dt>Voto BGG</dt><dd>${bgg.average ? `<b aria-hidden="true">★</b> ${formatNumber(bgg.average, 1)}${voters ? ` <small title="${formatNumber(voters, 0)} votanti">${compactCount(voters)}</small>` : ""}` : "—"}</dd></div>
+          <div class="nu-fact-minor"><dt>Età ufficiale</dt><dd>${escapeHtml(ageText(game))}</dd></div>
+          ${bgg.language_dependence ? `<div class="nu-fact-minor"><dt>Dipendenza lingua</dt><dd title="${escapeHtml(bgg.language_dependence)}">${escapeHtml(languageDependenceText(bgg.language_dependence))}</dd></div>` : ""}
+        </dl>`;
+}
+
+function newGameMore(game, categories = [], mechanics = []) {
+  return `
+      <aside class="nu-game-more" aria-label="Dettagli">
+        <dl>
+          <div class="nu-only-mobile"><dt>Età ufficiale</dt><dd>${escapeHtml(ageText(game))}</dd></div>
+          <div class="nu-only-mobile"><dt>Dipendenza lingua</dt><dd>${escapeHtml(languageDependenceText(game.bgg?.language_dependence))}</dd></div>
+          ${categories.length ? `<div><dt>Generi</dt><dd class="bgg-term-list">${bggTermChips(categories, {kind: "category"})}</dd></div>` : ""}
+          ${mechanics.length ? `<div><dt>Meccaniche</dt><dd class="bgg-term-list">${bggTermChips(mechanics, {limit: 8, kind: "mechanic"})}</dd></div>` : ""}
+        </dl>
+        <a class="external-link game-bgg-link" href="https://boardgamegeek.com/boardgame/${game.bgg_id}"
+           target="_blank" rel="noopener noreferrer">Apri su BoardGameGeek ${icon("external")}</a>
+      </aside>`;
+}
+
 function newDetailMarkup(detail) {
-  const {game, type, collection, bgg, metadata, categories, mechanics} = detail;
+  const {game, type, collection, metadata, categories, mechanics} = detail;
   const cover = metadata.cover_url ? coverSrc(game.bgg_id) : "";
   const meta = [game.year_published, type, collection.own ? "In ludoteca" : "Nel catalogo locale"].filter(Boolean);
-  const voters = Number(bgg.users_rated) || 0;
-  const language = languageDependenceText(bgg.language_dependence);
   const panels = {
     panoramica: `
       <div class="nu-overview">
@@ -4396,14 +4498,7 @@ function newDetailMarkup(detail) {
   return `
     ${detailBackLink("/", "Torna alla ludoteca")}
     <section class="nu-game" data-box-host>
-      <div class="nu-ambient" aria-hidden="true" ${cover ? `style="--cover:url('${escapeHtml(cover)}')"` : ""}></div>
-      <div class="nu-game-cover game-summary-cover">
-        <div class="detail-cover nu-box">
-          ${cover
-            ? `<img class="cover-image" src="${cover}" alt="Cover di ${escapeHtml(game.title)}" referrerpolicy="no-referrer">`
-            : `<span class="cover-initials">${escapeHtml(initials(game.title))}</span>`}
-        </div>
-      </div>
+      ${newHeroCover(cover, game.title)}
       <header class="nu-game-head">
         <div class="nu-game-title">
           <h1>${escapeHtml(game.title)}</h1>
@@ -4412,14 +4507,7 @@ function newDetailMarkup(detail) {
             ${starRatingMarkup(game.progress?.rating, {interactive: true})}
           </div>
         </div>
-        <dl class="nu-facts">
-          ${playerChartMarkup(game, metadata.metadata?.player_poll)}
-          <div><dt>Durata</dt><dd>${escapeHtml(timeText(game))}</dd></div>
-          <div><dt>Complessità</dt><dd>${bgg.average_weight ? `${formatNumber(bgg.average_weight, 2)} <small>/ 5</small>` : "—"}</dd></div>
-          <div class="nu-fact-rating"><dt>Voto BGG</dt><dd>${bgg.average ? `<b aria-hidden="true">★</b> ${formatNumber(bgg.average, 1)}${voters ? ` <small title="${formatNumber(voters, 0)} votanti">${compactCount(voters)}</small>` : ""}` : "—"}</dd></div>
-          <div class="nu-fact-minor"><dt>Età ufficiale</dt><dd>${escapeHtml(ageText(game))}</dd></div>
-          <div class="nu-fact-minor"><dt>Dipendenza lingua</dt><dd ${bgg.language_dependence ? `title="${escapeHtml(bgg.language_dependence)}"` : ""}>${escapeHtml(language)}</dd></div>
-        </dl>
+        ${newFactsMarkup(game, metadata.metadata?.player_poll)}
         <div class="nu-actions">
           <button class="button button-primary" id="gameAddPlay" type="button"
                   title="Registra una partita: il gioco risulterà giocato">${icon("plus")}<span>Registra partita</span></button>
@@ -4432,16 +4520,7 @@ function newDetailMarkup(detail) {
           ${detail.stateActions}
         </div>
       </header>
-      <aside class="nu-game-more" aria-label="Dettagli">
-        <dl>
-          <div class="nu-only-mobile"><dt>Età ufficiale</dt><dd>${escapeHtml(ageText(game))}</dd></div>
-          <div class="nu-only-mobile"><dt>Dipendenza lingua</dt><dd>${escapeHtml(language)}</dd></div>
-          ${categories.length ? `<div><dt>Generi</dt><dd class="bgg-term-list">${bggTermChips(categories, {kind: "category"})}</dd></div>` : ""}
-          ${mechanics.length ? `<div><dt>Meccaniche</dt><dd class="bgg-term-list">${bggTermChips(mechanics, {limit: 8, kind: "mechanic"})}</dd></div>` : ""}
-        </dl>
-        <a class="external-link game-bgg-link" href="https://boardgamegeek.com/boardgame/${game.bgg_id}"
-           target="_blank" rel="noopener noreferrer">Apri su BoardGameGeek ${icon("external")}</a>
-      </aside>
+      ${newGameMore(game, categories, mechanics)}
       <div class="nu-game-tabs" role="tablist" aria-label="Sezioni della scheda">
         ${GAME_TABS.map(([key, label]) => `<button type="button" role="tab" id="gameTab-${key}" data-game-tab="${key}"
           aria-controls="gamePanel-${key}" aria-selected="false" tabindex="-1">${label}<small></small></button>`).join("")}
@@ -4831,7 +4910,7 @@ ${mediaSections}        </article>
 
 // Su mobile la descrizione è accorciata: «Leggi tutto» la apre per intero.
 function setupDescriptionClamp() {
-  const text = document.querySelector("#gameDescriptionText");
+  const text = document.querySelector("#gameDescriptionText, #referenceDescriptionText");
   const toggle = document.querySelector("#toggleDescription");
   if (!text || !toggle) return;
   const update = () => {
@@ -6228,6 +6307,7 @@ function rankingGameView(game) {
 }
 
 function rankingCover(view) {
+  if (isNewUi()) return boxMarkup(view.game.bgg_id, view.game.title, view.hasCover);
   return view.hasCover
     ? `<img src="${coverSrc(view.game.bgg_id)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
     : `<span>${escapeHtml(initials(view.game.title))}</span>`;
@@ -6266,7 +6346,7 @@ function rankingTags(game, factors = [], {compact = false} = {}) {
 function rankingPodiumCard(item, index) {
   const view = rankingGameView(item.game);
   return `
-    <a class="ranking-podium-card podium-${index}" href="${view.href}" data-nav>
+    <a class="ranking-podium-card podium-${index}" href="${view.href}" data-nav data-box-host>
       <span class="ranking-podium-cover">${rankingCover(view)}</span>
       <span class="ranking-position">${index}</span>
       <span class="ranking-podium-body">
@@ -6281,7 +6361,7 @@ function rankingPodiumCard(item, index) {
 function rankingGameRow(item, index) {
   const view = rankingGameView(item.game);
   return `
-    <a class="ranking-result-row" href="${view.href}" data-nav>
+    <a class="ranking-result-row" href="${view.href}" data-nav data-box-host>
       <span class="ranking-result-cover">
         ${rankingCover(view)}
         ${index ? `<span class="ranking-position${index >= 4 ? " ranking-position-lower" : ""}">${index}</span>` : ""}
@@ -7720,6 +7800,17 @@ function playedGameCard(game, stats) {
     plays ? `${formatNumber(plays, 0)} ${plays === 1 ? "partita" : "partite"}` : "Giocato",
     lastPlayed ? `${plays ? "ultima " : ""}${playDate(lastPlayed)}` : "",
   ].filter(Boolean).join(" · ");
+  if (isNewUi()) {
+    return `
+      <article class="nu-cell" data-box-host>
+        <a class="nu-cell-link" href="/games/${encodeURIComponent(game.bgg_id)}" data-nav aria-label="Apri ${escapeHtml(game.title)}">
+          <span class="nu-stand">${boxMarkup(game.bgg_id, game.title, Boolean(game.bgg_metadata?.cover_url))}</span>
+          <strong class="nu-cell-title">${escapeHtml(game.title)}</strong>
+          <span class="nu-cell-data">${lines.split(" · ").map((line) => `<span>${escapeHtml(line)}</span>`).join("")}</span>
+          ${game.progress?.completed ? `<span class="nu-cell-done">${icon("crown")}Completato</span>` : ""}
+        </a>
+      </article>`;
+  }
   return `
     <a class="trophy-card" href="/games/${encodeURIComponent(game.bgg_id)}" data-nav>
       <span class="trophy-crown" aria-hidden="true">${icon(game.progress?.completed ? "crown" : "diamond")}</span>
@@ -8091,7 +8182,7 @@ async function refreshPlaysPage() {
 
     if (playsState.view === "games") {
       const statsById = new Map(summary.games_played.map((item) => [Number(item.bgg_id), item]));
-      list.className = "trophy-wall plays-games";
+      list.className = isNewUi() ? "nu-shelf plays-games" : "trophy-wall plays-games";
       list.innerHTML = (games.items || []).length
         ? games.items.map((game) => playedGameCard(game, statsById.get(Number(game.bgg_id)))).join("")
         : `<div class="empty trophy-empty"><strong>Nessun gioco giocato.</strong><span>Registra una partita o segna un gioco come giocato dalla sua scheda.</span></div>`;
@@ -8788,9 +8879,9 @@ function renderExploreOptionalFilters(payload) {
 
 function exploreResultCard(game) {
   if (game.source === "catalog") {
-    return gameCard(referenceAsGame(game), [], {reference: game});
+    return gameTile(referenceAsGame(game), {reference: game});
   }
-  return gameCard(game, []);
+  return gameTile(game);
 }
 
 function renderExplorePayload(payload) {
@@ -8830,6 +8921,7 @@ function renderExplorePayload(payload) {
     ? visibleGames.map(exploreResultCard).join("")
     : '<div class="empty catalog-empty">Nessun gioco soddisfa contemporaneamente tutti i criteri.</div>';
   bindBggCatalogCards(resultGrid);
+  bindQuickPlay(resultGrid, () => refreshExplore());
 
   const hiddenCount = Math.max(0, Number(payload.total || 0) - visibleGames.length);
   resultMore.hidden = hiddenCount === 0 && !exploreState.expandedResults;
@@ -9012,7 +9104,7 @@ async function renderExplore(initialTab = null) {
             <h2 id="exploreGamesTitle">Giochi corrispondenti</h2>
             <button class="button button-ghost" id="exploreResultMore" type="button" hidden>Mostra altri</button>
           </div>
-          <div class="catalog-results catalog-results-cards catalog-columns-4 explore-result-grid" id="exploreResultGrid">${skeletons()}</div>
+          <div class="${tileGridClass("catalog-columns-4")} explore-result-grid" id="exploreResultGrid">${skeletons()}</div>
         </section>
       </div>
 
@@ -9592,7 +9684,7 @@ function renderBggCatalogItems() {
   const grid = document.querySelector("#bggCatalogGrid");
   if (!grid || !currentBggCatalogItems) return;
   const listView = state.catalogView === "list";
-  grid.className = `catalog-results bgg-catalog-results ${listView ? "catalog-results-list" : `catalog-results-cards catalog-columns-${state.cardsPerRow}`}`;
+  grid.className = `bgg-catalog-results ${listView ? "catalog-results catalog-results-list" : tileGridClass(`catalog-columns-${state.cardsPerRow}`)}`;
   renderBggCatalogRemote();
   if (!currentBggCatalogItems.length) {
     grid.innerHTML = bggCatalogState.q
@@ -9608,7 +9700,7 @@ function renderBggCatalogItems() {
       </div>
       ${rows.map(([game, item]) => gameListRow(game, [], false, {reference: item})).join("")}
     `
-    : rows.map(([game, item]) => gameCard(game, [], {reference: item})).join("");
+    : rows.map(([game, item]) => gameTile(game, {reference: item})).join("");
   bindBggCatalogCards(grid);
 }
 
@@ -9633,8 +9725,8 @@ function renderBggCatalogRemote() {
   bindBggRemoteSearch(container, {
     render: (items) => `
       <h2 class="bgg-remote-title">Trovati su BoardGameGeek</h2>
-      <div class="catalog-results catalog-results-cards catalog-columns-${state.cardsPerRow}">
-        ${items.map((item) => gameCard(referenceAsGame(item), [], {reference: item})).join("")}
+      <div class="${tileGridClass(`catalog-columns-${state.cardsPerRow}`)}">
+        ${items.map((item) => gameTile(referenceAsGame(item), {reference: item})).join("")}
       </div>`,
     isCurrent: () => (bggCatalogState.q || "").trim() === query,
   });
@@ -9708,11 +9800,8 @@ async function loadBggCatalog() {
   }
 }
 
-async function renderBggCatalog() {
-  document.title = "Catalogo · BoardGameCompanion";
-  currentBggCatalogItems = null;
-  const cardsView = state.catalogView === "cards";
-  app.innerHTML = `
+function classicBggCatalogMarkup(cardsView) {
+  return `
     <section class="page-header catalog-page-header">
       <div class="page-header-copy">
         <h1>Catalogo</h1>
@@ -9769,6 +9858,58 @@ async function renderBggCatalog() {
       <div class="bgg-remote-slot" id="bggCatalogRemote" hidden></div>
     </section>
   `;
+}
+
+function newBggCatalogMarkup(cardsView) {
+  return `
+    <section class="page-header">
+      <div class="page-header-copy">
+        <h1>Catalogo</h1>
+        <p class="muted catalog-page-summary">Sfoglia BoardGameGeek e trova il prossimo gioco · <span id="bggCatalogSummary" aria-live="polite">Caricamento…</span></p>
+      </div>
+    </section>
+    <section class="catalog-workspace nu-workspace" aria-label="Catalogo BGG">
+      <section class="nu-tools nu-tools-catalog" aria-label="Ricerca catalogo">
+        <div class="nu-tabs" role="group" aria-label="Ordina catalogo">
+          ${bggCatalogSorts.map(([value, label]) => `<button type="button" data-bgg-catalog-sort="${value}" aria-pressed="${bggCatalogState.sort === value}">${label}</button>`).join("")}
+        </div>
+        <label class="nu-search">${icon("search")}<input id="bggCatalogQuery" type="search" autocomplete="off" enterkeyhint="search" maxlength="200"
+               placeholder="Cerca un gioco…" aria-label="Cerca nel catalogo BoardGameGeek" value="${escapeHtml(bggCatalogState.q)}"></label>
+        <select class="nu-select" id="bggCatalogType" aria-label="Tipo">
+          <option value="">Tutti i tipi</option>
+          <option value="standalone" ${bggCatalogState.itemType === "standalone" ? "selected" : ""}>Giochi base</option>
+          <option value="expansion" ${bggCatalogState.itemType === "expansion" ? "selected" : ""}>Espansioni</option>
+        </select>
+        ${advancedSearchToggleMarkup(bggCatalogState, {library: false})}
+        ${coverSizeMarkup(cardsView)}
+        <div class="catalog-view-switch nu-switch" role="group" aria-label="Vista catalogo">
+          <button class="view-switch-button ${cardsView ? "is-active" : ""}" id="bggCardViewButton" type="button"
+                  aria-label="Copertine" title="Copertine" aria-pressed="${cardsView}">${icon("catalog")}</button>
+          <button class="view-switch-button ${cardsView ? "" : "is-active"}" id="bggListViewButton" type="button"
+                  aria-label="Lista" title="Lista" aria-pressed="${!cardsView}">${icon("list")}</button>
+        </div>
+      </section>
+      ${advancedSearchMarkup(bggCatalogState, {library: false})}
+      <section class="${tileGridClass("")}" id="bggCatalogGrid" style="--cover-size:${state.coverSize}px"></section>
+      <div class="nu-pagination">
+        <nav class="pagination" id="bggCatalogPagination" aria-label="Paginazione" hidden></nav>
+        <label class="nu-page-size">Titoli per pagina
+          <select class="nu-select" id="bggCatalogPageSize">
+            ${bggCatalogPageSizes.map((value) => `<option value="${value}" ${bggCatalogState.pageSize === value ? "selected" : ""}>${value}</option>`).join("")}
+          </select>
+        </label>
+      </div>
+      <div class="bgg-remote-slot" id="bggCatalogRemote" hidden></div>
+    </section>
+  `;
+}
+
+async function renderBggCatalog() {
+  document.title = "Catalogo · BoardGameCompanion";
+  currentBggCatalogItems = null;
+  const cardsView = state.catalogView === "cards";
+  app.innerHTML = isNewUi() ? newBggCatalogMarkup(cardsView) : classicBggCatalogMarkup(cardsView);
+  bindCoverSize("#bggCatalogGrid");
   const reload = () => {
     bggCatalogState.offset = 0;
     void loadBggCatalog();
@@ -9809,8 +9950,7 @@ async function renderBggCatalog() {
       button?.classList.toggle("is-active", active);
       button?.setAttribute("aria-pressed", String(active));
     }
-    const field = document.querySelector("#bggCardsPerRowField");
-    if (field) field.hidden = !cards;
+    for (const field of document.querySelectorAll("#bggCardsPerRowField, #coverSizeField")) field.hidden = !cards;
     renderBggCatalogItems();
   };
   document.querySelector("#bggCardViewButton")?.addEventListener("click", () => setView("cards"));
@@ -10097,7 +10237,7 @@ function wishlistCard(item) {
       </div>
       <div class="wishlist-card-body">
         <header class="wishlist-heading">
-          <p class="eyebrow">${isCrowdfunding ? "Crowdfunding" : "BoardGameGeek"}</p>
+          ${isNewUi() && !isCrowdfunding ? "" : `<p class="eyebrow">${isCrowdfunding ? "Crowdfunding" : "BoardGameGeek"}</p>`}
           <h2><a href="${escapeHtml(href)}" ${linkAttributes}>${escapeHtml(title)}</a></h2>
           ${subtitle ? `<span class="muted">${escapeHtml(subtitle)}</span>` : ""}
         </header>

@@ -4,7 +4,7 @@ Regole comuni di infrastruttura e sviluppo: `/workspace/AGENTS.md`.
 
 ## Funzionamento
 - Python/FastAPI in `src/boardgamecompanion/`, UI in `src/boardgamecompanion/web/`, test in `tests/`. Gestisce ludoteca per gioco, catalogo BGG, aggiunta tramite barcode, acquisizione di regolamenti e domande RAG con citazioni di pagina.
-- Due interfacce scelte per dispositivo (`web/ui-mode.js`, `html[data-ui]`): «nuova» predefinita e «classica». Ludoteca, scheda gioco e Partite hanno due modelli in `app.js` con gli stessi id e le stesse funzioni; gli stili della nuova stanno solo in `web/ui-nuova.css`. Una modifica a queste pagine va provata in entrambe.
+- Due interfacce scelte per dispositivo (`web/ui-mode.js`, `html[data-ui]`): «nuova» predefinita e «classica». Ludoteca, scheda gioco e Partite hanno due modelli in `app.js` con gli stessi id e le stesse funzioni; gli stili della nuova stanno solo in `web/ui-nuova.css` (cornice e queste tre pagine) e `web/ui-nuova-sezioni.css` (le altre). Una modifica a queste pagine va provata in entrambe.
 - SQLite e configurazione su `/config`; import su `/data/import`, regolamenti su `/data/manuals`. Nessuno stato persistente nel solo filesystem del container.
 - LM Studio/Ollama per embeddings e generazione; provider testuali Gemini, DeepSeek e Groq; ricerca web Gemini o DeepSeek Search/Fetch secondo configurazione. Chiavi solo nel runtime.
 - Runtime `BoardGameCompanion`, `http://192.168.1.55:8787/health`; template `unraid/boardgamecompanion.xml`. Codice `/workspace/_prod/BoardGameCompanion/boardgamecompanion` montato nel pacchetto Python: estrarre `src/boardgamecompanion` con `--strip-components=2`, scambiare con backup e riavviare. Dati in appdata/boardgamecompanion; import e manuali nella share Altro/boardgames.

@@ -64,6 +64,7 @@ html[data-ui="nuova"] {
   --muted: #a5b0c5;
   --nu-dim: #8592aa;
   --nu-night: #14203a;
+  --nu-side: #121b2f;
   font-family: "Titillium Web", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 html[data-ui="nuova"] body { background: var(--bg); }
@@ -78,7 +79,7 @@ html[data-ui="nuova"] .player-avatar:not(.is-guest, .is-add) { background: color
 .nu-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- cornice ---------- */
-html[data-ui="nuova"] .sidebar { padding: 18px 14px 14px; border-right: 0; background: var(--bg); box-shadow: none; backdrop-filter: none; }
+html[data-ui="nuova"] .sidebar { padding: 18px 14px 14px; border-right: 0; background: var(--nu-side); box-shadow: none; backdrop-filter: none; }
 html[data-ui="nuova"] .sidebar-brand { gap: 10px; padding: 0 6px 18px; }
 html[data-ui="nuova"] .sidebar-brand .brand-mark { width: 34px; height: 34px; border-radius: 9px; box-shadow: none; }
 html[data-ui="nuova"] .sidebar-brand strong { font-size: 16px; font-weight: 700; white-space: nowrap; }
@@ -87,11 +88,11 @@ html[data-ui="nuova"] .nav-group { gap: 2px; }
 html[data-ui="nuova"] .nav-group-divider { padding-top: 0; border-top: 0; }
 html[data-ui="nuova"] .nav-item { min-height: 40px; gap: 11px; padding: 0 11px; border: 0; border-radius: 9px; color: var(--muted); font-size: 15.5px; font-weight: 500; }
 html[data-ui="nuova"] .nav-item:hover { background: rgba(255, 255, 255, .045); color: var(--text); }
-html[data-ui="nuova"] .nav-item[aria-current="page"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+html[data-ui="nuova"] .nav-item[aria-current="page"] { background: rgba(245, 158, 11, .15); color: #fff3d6; font-weight: 600; }
 html[data-ui="nuova"] .nav-item[aria-current="page"] .nav-icon { color: var(--accent-2); }
 html[data-ui="nuova"] .nav-ai { margin-top: 0; background: none !important; }
 html[data-ui="nuova"] .nav-ai:hover { background: rgba(255, 255, 255, .045) !important; }
-html[data-ui="nuova"] .nav-ai[aria-current="page"] { background: var(--surface-2) !important; }
+html[data-ui="nuova"] .nav-ai[aria-current="page"] { background: rgba(245, 158, 11, .15) !important; }
 html[data-ui="nuova"] .sidebar-footer { gap: 0; padding: 8px 0 0; border-top: 0; color: var(--nu-dim); }
 html[data-ui="nuova"] .sidebar-sync-control,
 html[data-ui="nuova"] .sidebar-wol-control,
@@ -201,7 +202,7 @@ html[data-ui="nuova"] .nu-workspace .advanced-search { margin: -10px 0 24px; bor
 .nu-cell-link:focus-visible { outline-offset: 4px; border-radius: 4px; }
 .nu-stand { position: relative; display: flex; align-items: flex-end; justify-content: center; aspect-ratio: 1; }
 .nu-cell-link .nu-stand::after { content: ""; position: absolute; left: calc(var(--pad) * -1); right: calc(var(--pad) * -1); top: 100%; height: 5px; background: linear-gradient(#2b3650, #1a2235 40%, #131a29); }
-.nu-box, .nu-box-over { position: relative; display: block; width: min(100%, calc(100% * var(--ar))); aspect-ratio: var(--ar); transition: transform .28s cubic-bezier(.2, .8, .2, 1), box-shadow .28s; }
+.nu-box, .nu-box-over { position: relative; display: block; transform-origin: 50% 100%; width: min(100%, calc(100% * var(--ar))); aspect-ratio: var(--ar); transition: transform .28s cubic-bezier(.2, .8, .2, 1), box-shadow .28s; }
 .nu-box { z-index: 1; border-radius: 3px; background: var(--surface-2); box-shadow: 0 10px 18px -8px rgba(0, 0, 0, .75), 0 2px 3px rgba(0, 0, 0, .5); }
 .nu-box > img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .nu-box > .cover-initials { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 34px; font-weight: 700; }
@@ -215,13 +216,16 @@ html[data-ui="nuova"] .nu-workspace .advanced-search { margin: -10px 0 24px; bor
 .nu-quick:hover { background: var(--accent); color: #1f1405; }
 .nu-quick .icon { width: 17px; height: 17px; }
 .nu-quick:focus-visible { opacity: 1; }
-@media (hover: hover) {
-  .nu-cell:hover .nu-box, .nu-cell:hover .nu-box-over { transform: translateY(-7px); }
-  .nu-cell:hover .nu-box { box-shadow: 0 24px 26px -14px rgba(0, 0, 0, .8), 0 4px 8px rgba(0, 0, 0, .4); }
-  .nu-cell:hover .nu-quick { opacity: 1; }
-}
+/* La scatola si solleva dalla mensola. Niente condizioni su hover o animazioni: sui PC con schermo touch
+   o con gli effetti di Windows disattivati l'effetto deve restare (lì avviene senza transizione). */
+:is(.nu-cell, .nu-night, .ranking-podium-card, .ranking-result-row):is(:hover, :focus-within, :focus-visible) .nu-box,
+.nu-cell:is(:hover, :focus-within) .nu-box-over { transform: translateY(-9px) scale(1.045); }
+:is(.nu-cell, .nu-night, .ranking-podium-card, .ranking-result-row):is(:hover, :focus-within, :focus-visible) .nu-box { box-shadow: 0 28px 28px -14px rgba(0, 0, 0, .85), 0 6px 12px rgba(0, 0, 0, .45); }
+.nu-cell:hover { z-index: 1; }
+.nu-cell:is(:hover, :focus-within) .nu-quick { opacity: 1; }
 .nu-cell-title { display: -webkit-box; overflow: hidden; margin-top: 16px; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--text); font-size: 15.5px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
 .nu-cell-data { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 1px 9px; margin-top: 4px; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.nu-cell-data > span { white-space: nowrap; }
 .nu-cell-data .player-fit { gap: 4px; font-size: inherit; font-weight: 600; }
 .nu-weight { white-space: nowrap; }
 .nu-weight .icon { width: 14px; height: 14px; margin-right: 3px; vertical-align: -2px; color: var(--nu-dim); }
@@ -390,7 +394,6 @@ html[data-ui="nuova"] .nu-people .plays-person small .icon { width: 13px; height
 .nu-night { --ar: 1; position: relative; display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 20px; align-items: center; min-width: 0; padding: 18px; border-radius: 16px; background: var(--nu-night); }
 .nu-night-cover { display: grid; place-items: center; }
 .nu-night-cover .nu-box { width: min(100%, calc(100% * var(--ar))); }
-@media (hover: hover) { .nu-night:hover .nu-box { transform: translateY(-4px); } }
 .nu-night-body { min-width: 0; }
 .nu-night time { display: block; padding-right: 76px; color: #c0cadb; font-size: 14.5px; }
 .nu-night time::first-letter { text-transform: uppercase; }
@@ -450,7 +453,7 @@ html[data-ui="nuova"] .nu-night.is-featured .nu-avatars .player-avatar { width: 
 /* ---------- telefono e tablet (stesso punto in cui il menu diventa a scomparsa) ---------- */
 @media (max-width: 1040px) {
   html[data-ui="nuova"] .app-workspace { margin-left: 0; }
-  html[data-ui="nuova"] .sidebar { width: min(280px, calc(100vw - 48px)); background: var(--surface); }
+  html[data-ui="nuova"] .sidebar { width: min(280px, calc(100vw - 48px)); }
   html[data-ui="nuova"] .mobile-topbar { border-bottom: 0; background: var(--bg); backdrop-filter: none; }
   html[data-ui="nuova"] .mobile-topbar .icon-button { border: 0; background: none; }
   html[data-ui="nuova"] .mobile-brand strong { color: var(--nu-dim); font-size: 12.5px; font-weight: 500; }
@@ -552,5 +555,4 @@ html[data-ui="nuova"] .nu-night.is-featured .nu-avatars .player-avatar { width: 
 
 @media (prefers-reduced-motion: reduce) {
   .nu-box, .nu-box-over, .nu-quick { transition: none; }
-  .nu-cell:hover .nu-box, .nu-cell:hover .nu-box-over, .nu-night:hover .nu-box { transform: none; }
 }

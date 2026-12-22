@@ -3485,3 +3485,36 @@ def test_new_ui_mobile_pages_do_not_overflow(browser, live_server):
         expect(page.get_by_role("button", name="Torna alla UI precedente")).to_be_visible()
     finally:
         context.close()
+
+
+def test_new_ui_box_lifts_even_with_reduced_motion(browser, live_server):
+    context = browser.new_context(viewport={"width": 1440, "height": 1000}, reduced_motion="reduce")
+    page = context.new_page()
+    try:
+        import_csv(page, live_server)
+        cell = page.locator('.nu-cell[data-game-id="900001"]')
+        box = cell.locator(".nu-box")
+        before = box.bounding_box()["y"]
+        cell.hover()
+        expect(box).not_to_have_css("transform", "none")
+        assert box.bounding_box()["y"] < before
+    finally:
+        context.close()
+
+
+def test_new_ui_sections_share_header_and_do_not_overflow(browser, live_server):
+    for mobile in (False, True):
+        context, page = new_page(browser, mobile=mobile, ui="nuova")
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        try:
+            import_csv(page, live_server)
+            for path in ("/bgg", "/lists", "/rankings", "/explore", "/wishlist", "/assistant", "/reviews", "/updates"):
+                page.goto(f"{live_server}{path}")
+                expect(page.locator("#app h1")).to_have_count(1)
+                _no_horizontal_overflow(page)
+            page.goto(f"{live_server}/explore")
+            expect(page.locator("#exploreResultGrid .nu-cell").first).to_be_visible()
+            assert not errors
+        finally:
+            context.close()

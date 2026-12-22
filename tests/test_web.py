@@ -191,13 +191,14 @@ def test_new_ui_assets_and_switch_are_served(tmp_path: Path) -> None:
     with TestClient(app) as client:
         index = client.get("/").text
         css = client.get("/static/ui-nuova.css")
+        sections = client.get("/static/ui-nuova-sezioni.css")
         mode = client.get("/static/ui-mode.js")
         fonts = [client.get(f"/static/titillium-web-{subset}-{weight}.woff2") for subset in ("latin", "latin-ext") for weight in (400, 600, 700)]
 
     # La scelta si applica prima del corpo della pagina; il foglio nuovo segue quelli esistenti.
-    assert index.index("game-centric.css") < index.index("ui-nuova.css") < index.index("<body>")
+    assert index.index("game-centric.css") < index.index("ui-nuova.css") < index.index("ui-nuova-sezioni.css") < index.index("<body>")
     assert index.index('localStorage.getItem("bgc.ui")') < index.index("<body>")
     assert 'id="uiSwitchButton"' in index and 'id="settingsClassicUi"' in index
-    assert css.status_code == 200 and mode.status_code == 200
+    assert css.status_code == 200 and sections.status_code == 200 and mode.status_code == 200
     assert '"bgc.ui"' in mode.text
     assert all(font.status_code == 200 and font.content[:4] == b"wOF2" for font in fonts)
