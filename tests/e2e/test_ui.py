@@ -125,9 +125,14 @@ def live_server(tmp_path: Path):
         log.close()
 
 
-def new_page(browser, *, mobile: bool = False):
+def new_page(browser, *, mobile: bool = False, ui: str | None = "classica"):
+    """Pagina nuova; `ui` fissa l'interfaccia (None = quella predefinita dell'app)."""
     viewport = {"width": 390, "height": 844} if mobile else {"width": 1440, "height": 1000}
     context = browser.new_context(viewport=viewport)
+    if ui:
+        context.add_init_script(
+            "try { localStorage.getItem('bgc.ui') ?? localStorage.setItem('bgc.ui', '%s') } catch (_) {}" % ui
+        )
     return context, context.new_page()
 
 
@@ -3350,5 +3355,133 @@ def test_settings_save_bgg_independently_when_youtube_save_fails(browser, live_s
         youtube.click()
         expect(page.locator('[data-settings-status="youtube"]')).to_have_text("Salvato.")
         assert page.request.get(f"{live_server}/api/settings/youtube").json()["stored_api_key_configured"]
+    finally:
+        context.close()
+
+
+# --- Nuova interfaccia -------------------------------------------------------
+def _no_horizontal_overflow(page) -> None:
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def _add_play(page, base_url: str, *, bgg_id: int = 900001, **values) -> dict:
+    payload = {"played_on": "2026-12-06", **values}
+    response = page.request.post(f"{base_url}/api/games/{bgg_id}/plays", data=payload)
+    assert response.ok, response.text()
+    return response.json()
+
+
+def test_new_ui_is_default_and_previous_one_stays_available(browser, live_server):
+    context, page = new_page(browser, ui=None)
+    try:
+        import_csv(page, live_server)
+        html = page.locator("html")
+        expect(html).to_have_attribute("data-ui", "nuova")
+        expect(page.locator(".nu-shelf .nu-cell")).to_have_count(2)
+
+        page.get_by_role("button", name="Torna alla UI precedente").click()
+        expect(html).to_have_attribute("data-ui", "classica")
+        expect(page.locator(".game-card-wrap")).to_have_count(2)
+        expect(page.locator(".nu-cell")).to_have_count(0)
+        page.reload()
+        expect(html).to_have_attribute("data-ui", "classica")
+        expect(page.locator(".game-card-wrap")).to_have_count(2)
+
+        page.locator("#settingsButton").click()
+        previous = page.get_by_role("checkbox", name="Usa la UI precedente su questo dispositivo")
+        expect(previous).to_be_checked()
+        previous.uncheck()
+        expect(html).to_have_attribute("data-ui", "nuova")
+        expect(page.locator(".nu-shelf .nu-cell")).to_have_count(2)
+    finally:
+        context.close()
+
+
+def test_new_ui_library_filters_size_and_quick_play(browser, live_server):
+    context, page = new_page(browser, ui="nuova")
+    try:
+        import_csv(page, live_server)
+        _add_play(page, live_server)
+        page.goto(live_server)
+        alpha = page.locator('.nu-cell[data-game-id="900001"]')
+        expect(alpha.locator(".card-bgg-rating")).to_contain_text("7,8")
+        tabs = page.get_by_role("group", name="Partite registrate")
+        tabs.get_by_role("button", name="Mai giocati").click()
+        expect(alpha).to_have_count(0)
+        expect(page.locator('[data-advanced-key="played"]')).to_have_value("false")
+        tabs.get_by_role("button", name="Giocati", exact=True).click()
+        expect(page.locator(".nu-cell")).to_have_count(1)
+        tabs.get_by_role("button", name="Tutti").click()
+        expect(page.locator(".nu-cell")).to_have_count(2)
+
+        page.locator("#coverSize").fill("260")
+        page.locator("#coverSize").dispatch_event("change")
+        page.reload()
+        expect(page.locator("#coverSize")).to_have_value("260")
+
+        alpha.hover()
+        alpha.get_by_role("button", name="Registra una partita a Synthetic Alpha").click()
+        expect(page.locator(".play-dialog")).to_contain_text("Synthetic Alpha")
+    finally:
+        context.close()
+
+
+def test_new_ui_game_tabs_keep_state_and_follow_keyboard(browser, live_server):
+    context, page = new_page(browser, ui="nuova")
+    try:
+        import_csv(page, live_server)
+        _add_play(page, live_server, play_mode="cooperative", outcome="won", players=[{"name": "Anna"}])
+        page.goto(f"{live_server}/games/900001")
+        tabs = page.get_by_role("tablist", name="Sezioni della scheda")
+        overview = tabs.get_by_role("tab", name="Panoramica")
+        expect(overview).to_have_attribute("aria-selected", "true")
+        expect(page.locator("#gameRecentPlays")).to_contain_text("Vittoria")
+        overview.press("ArrowRight")
+        rules = tabs.get_by_role("tab", name="Regole")
+        expect(rules).to_be_focused()
+        expect(page.locator("#gameRules")).to_be_visible()
+        expect(page.locator("#gameDescriptionText")).to_be_hidden()
+
+        # Il voto ridisegna la pagina: la scheda aperta non cambia.
+        page.get_by_role("button", name="Valuta 4 stelle", exact=True).click()
+        expect(page.locator(".toast")).to_contain_text("Valutazione personale")
+        expect(tabs.get_by_role("tab", name="Regole")).to_have_attribute("aria-selected", "true")
+        tabs.get_by_role("tab", name="Partite").click()
+        expect(page.locator("#gamePlaysPanel .play-line")).to_have_count(1)
+    finally:
+        context.close()
+
+
+def test_new_ui_diary_uses_one_background_and_edits_plays(browser, live_server):
+    context, page = new_page(browser, ui="nuova")
+    try:
+        import_csv(page, live_server)
+        _add_play(page, live_server, players=[{"name": "Anna", "score": "42", "winner": True}, {"name": "Bruno", "score": "30"}],
+                  play_mode="competitive", location="Casa")
+        _add_play(page, live_server, bgg_id=900002, played_on="2026-11-02", play_mode="cooperative", outcome="lost")
+        page.goto(f"{live_server}/plays")
+        nights = page.locator(".nu-night")
+        expect(nights).to_have_count(2)
+        expect(nights.first).to_have_class(re.compile("is-featured"))
+        expect(nights.first).to_contain_text("42")
+        backgrounds = nights.evaluate_all("items => items.map(item => getComputedStyle(item).backgroundColor)")
+        assert len(set(backgrounds)) == 1
+        nights.nth(1).get_by_role("button", name=re.compile("^Modifica la partita")).click()
+        expect(page.locator(".play-dialog")).to_be_visible()
+    finally:
+        context.close()
+
+
+def test_new_ui_mobile_pages_do_not_overflow(browser, live_server):
+    context, page = new_page(browser, mobile=True, ui="nuova")
+    try:
+        import_csv(page, live_server)
+        _add_play(page, live_server, players=[{"name": "Anna", "winner": True}], play_mode="competitive")
+        for path, ready in (("/", ".nu-cell"), ("/games/900001", "#gameRecentPlays .nu-recent-line"), ("/plays", ".nu-night")):
+            page.goto(f"{live_server}{path}")
+            expect(page.locator(ready).first).to_be_visible()
+            _no_horizontal_overflow(page)
+        page.get_by_role("button", name="Apri navigazione").click()
+        expect(page.get_by_role("button", name="Torna alla UI precedente")).to_be_visible()
     finally:
         context.close()

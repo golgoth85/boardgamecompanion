@@ -13,6 +13,12 @@ export const initialCatalogColumns = [3, 4, 5].includes(storedCatalogColumns)
   ? storedCatalogColumns
   : 5;
 
+const storedCoverSize = Number(window.localStorage.getItem("bgc.coverSize"));
+export const COVER_SIZE = Object.freeze({min: 130, max: 290, step: 10});
+export const initialCoverSize = storedCoverSize >= COVER_SIZE.min && storedCoverSize <= COVER_SIZE.max
+  ? storedCoverSize
+  : 190;
+
 export const state = {
   q: "",
   itemType: "",
@@ -30,6 +36,7 @@ export const state = {
   collapseExpansions: window.localStorage.getItem("bgc.collapseExpansions") !== "false",
   expandedGameGroups: new Set(),
   cardsPerRow: initialCatalogColumns,
+  coverSize: initialCoverSize,
   supportsPlayers: "",
   idealPlayers: "",
   playerAge: "",

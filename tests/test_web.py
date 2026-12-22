@@ -184,3 +184,20 @@ def test_game_page_has_regenerate_button_but_no_publisher_box() -> None:
     script = (Path(__file__).parents[1] / "src/boardgamecompanion/web/app.js").read_text(encoding="utf-8")
     assert 'id="regenerateDescription"' in script
     assert "gamePublisherDescription" not in script
+
+
+def test_new_ui_assets_and_switch_are_served(tmp_path: Path) -> None:
+    _configure(tmp_path)
+    with TestClient(app) as client:
+        index = client.get("/").text
+        css = client.get("/static/ui-nuova.css")
+        mode = client.get("/static/ui-mode.js")
+        fonts = [client.get(f"/static/figtree-{name}.woff2") for name in ("latin", "latin-ext")]
+
+    # La scelta si applica prima del corpo della pagina; il foglio nuovo segue quelli esistenti.
+    assert index.index("game-centric.css") < index.index("ui-nuova.css") < index.index("<body>")
+    assert index.index('localStorage.getItem("bgc.ui")') < index.index("<body>")
+    assert 'id="uiSwitchButton"' in index and 'id="settingsClassicUi"' in index
+    assert css.status_code == 200 and mode.status_code == 200
+    assert '"bgc.ui"' in mode.text
+    assert all(font.status_code == 200 and font.content[:4] == b"wOF2" for font in fonts)

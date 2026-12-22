@@ -6,6 +6,7 @@ import {personalStatusLabel, starRatingMarkup} from "./personal-components.js";
 import {shellRouteKey, shellSectionLabels} from "./routing.js";
 import {
   CATALOG_ALL_LIMIT,
+  COVER_SIZE,
   catalogColumnSorts,
   catalogPageSizeValues,
   exploreState,
@@ -19,6 +20,7 @@ import {activateSettingsTab} from "./settings-ui.js";
 import {exploreGroupArt} from "./explore-art.js";
 import {bggTermChips, bggTermHref, bggTermLabel} from "./bgg-terms.js";
 import {bindDialogCancel, closeDialog, openDialog} from "./dialogs.js";
+import {isNewUi, setNewUi} from "./ui-mode.js";
 
 const app = document.querySelector("#app");
 const appSidebar = document.querySelector("#appSidebar");
@@ -132,6 +134,8 @@ const scannerPhotoButton = document.querySelector("#scannerPhotoButton");
 const settingsDialog = document.querySelector("#settingsDialog");
 const settingsButton = document.querySelector("#settingsButton");
 const settingsCollapseExpansions = document.querySelector("#settingsCollapseExpansions");
+const settingsClassicUi = document.querySelector("#settingsClassicUi");
+const uiSwitchButton = document.querySelector("#uiSwitchButton");
 const settingsForm = document.querySelector("#settingsForm");
 const closeSettings = document.querySelector("#closeSettings");
 const cancelSettings = document.querySelector("#cancelSettings");
@@ -1714,6 +1718,7 @@ function settingsSectionStatus(name, message = "", failed = false) {
 
 async function openSettingsDialog(initialTab = "general") {
   settingsCollapseExpansions.checked = Boolean(state.collapseExpansions);
+  settingsClassicUi.checked = !isNewUi();
   settingsDialog.querySelectorAll(".settings-provider").forEach((section) => { section.open = false; });
   sectionSaveButtons.forEach((button) => {
     button.dataset.loaded = "false";
@@ -2913,6 +2918,63 @@ function gameCard(game, expansions = [], {reference = null} = {}) {
   `;
 }
 
+// Proporzioni reali della scatola: note solo quando la copertina è caricata.
+document.addEventListener("load", (event) => {
+  const image = event.target;
+  if (!(image instanceof HTMLImageElement) || !image.naturalWidth || !image.closest(".nu-box")) return;
+  const host = image.closest("[data-box-host]") || image.closest(".nu-box");
+  host.style.setProperty("--ar", String(image.naturalWidth / image.naturalHeight));
+}, true);
+
+// «7 Wonders Duel: Pantheon» sotto 7 Wonders Duel diventa «Pantheon»: nella colonna stretta conta solo quello.
+function shortExpansionTitle(title, baseTitle) {
+  const text = String(title || "");
+  if (!baseTitle || !text.toLowerCase().startsWith(String(baseTitle).toLowerCase())) return text;
+  return text.slice(baseTitle.length).replace(/^[\s:–—-]+/, "") || text;
+}
+
+// Nuova Ludoteca: la scatola intera appoggiata sulla mensola, con voto ed espansioni sulla copertina.
+function shelfCard(game, expansions = []) {
+  const weight = Number(game.bgg?.average_weight) || 0;
+  const ownedExpansionCount = expansions.filter((item) => item.collection?.own).length;
+  const groupId = `game-group-${game.bgg_id}`;
+  const expanded = state.expandedGameGroups.has(String(game.bgg_id));
+  const duration = timeText(game);
+  return `
+    <article class="nu-cell" data-game-id="${game.bgg_id}" data-box-host>
+      <a class="nu-cell-link" href="/games/${game.bgg_id}" data-nav aria-label="Apri ${escapeHtml(game.title)}">
+        <span class="nu-stand"><span class="nu-box">
+          ${game.bgg_metadata?.cover_url
+            ? `<img src="${coverSrc(game.bgg_id)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+            : `<span class="cover-initials">${escapeHtml(initials(game.title))}</span>`}
+          ${bggRatingBadge(game.bgg)}
+          ${game.item_type === "expansion" ? '<span class="badge card-badge">Espansione</span>' : ""}
+        </span></span>
+        <strong class="nu-cell-title" title="${escapeHtml(game.title)}">${escapeHtml(game.title)}</strong>
+        <span class="nu-cell-data">
+          ${playerFitMarkup(game)}
+          ${duration === "—" ? "" : `<span title="Durata ${escapeHtml(duration)}">${escapeHtml(duration.replace(" min", "′"))}</span>`}
+          ${weight ? `<span class="nu-weight" title="Peso ${formatNumber(weight, 2)} su 5">${icon("weight")}${formatNumber(weight, 2)}</span>` : ""}
+        </span>
+        ${game.progress?.rating ? `<span class="nu-cell-rating">Il tuo voto ${starRatingMarkup(game.progress.rating, {compact: true})}</span>` : ""}
+      </a>
+      <div class="nu-stand nu-stand-over"><div class="nu-box-over">
+        ${expansions.length ? `
+          <button class="expansion-count-badge" type="button" data-expansion-toggle="${game.bgg_id}"
+                  aria-controls="${groupId}" aria-expanded="${expanded ? "true" : "false"}"
+                  aria-label="Espansioni: ${ownedExpansionCount} possedute su ${expansions.length}"
+                  title="${ownedExpansionCount} espansioni possedute su ${expansions.length}">${ownedExpansionCount}</button>` : ""}
+        <button class="nu-quick" type="button" data-quick-play="${game.bgg_id}" data-play-title="${escapeHtml(game.title)}"
+                aria-label="Registra una partita a ${escapeHtml(game.title)}" title="Registra partita">${icon("plus")}</button>
+      </div></div>
+      ${expansions.length ? `
+        <div class="expansion-drawer" id="${groupId}" ${expanded ? "" : "hidden"}>
+          ${expansions.map((item) => expansionMiniCard({...item, title: shortExpansionTitle(item.title, game.title)})).join("")}
+        </div>` : ""}
+    </article>
+  `;
+}
+
 function gameListRow(game, expansions = [], isExpansion = false, {reference = null} = {}) {
   const rating = game.bgg?.average ? formatNumber(game.bgg.average, 1) : "—";
   const voters = Number(game.bgg?.users_rated) || 0;
@@ -3001,6 +3063,8 @@ function syncCatalogViewControls() {
   const cardsVisible = state.catalogView === "cards";
   if (columnsField) columnsField.hidden = !cardsVisible;
   if (columnsSelect) columnsSelect.disabled = !cardsVisible;
+  const coverSizeField = document.querySelector("#coverSizeField");
+  if (coverSizeField) coverSizeField.hidden = !cardsVisible;
   syncCatalogSortControls();
 }
 
@@ -3045,12 +3109,14 @@ function advancedSearchToggleMarkup(target, {library = true} = {}) {
     <button class="advanced-search-toggle ${active ? "has-filters" : ""}" id="advancedSearchToggle" type="button"
             aria-controls="advancedSearch" aria-expanded="${active ? "true" : "false"}"
             title="Ricerca avanzata">
-      <span>Ricerca avanzata</span><span class="advanced-search-count" ${active ? "" : "hidden"}>${active}</span>
+      ${isNewUi() ? icon("filter") : ""}<span>Ricerca avanzata</span><span class="advanced-search-count" ${active ? "" : "hidden"}>${active}</span>
     </button>`;
 }
 
 function advancedSearchMarkup(target, {library = true} = {}) {
   const fields = advancedFields(library);
+  // Nella nuova Ludoteca «Giocati / Mai giocati» ha già i suoi pulsanti: da solo non apre il pannello.
+  const shownElsewhere = library && isNewUi() && target.played ? 1 : 0;
   const control = (field) => {
     const value = String(target[field.key] || "");
     if (field.options) {
@@ -3063,7 +3129,7 @@ function advancedSearchMarkup(target, {library = true} = {}) {
       placeholder="${escapeHtml(field.placeholder || "")}" value="${escapeHtml(value)}">`;
   };
   return `
-    <details class="advanced-search" id="advancedSearch" ${advancedActiveCount(target, {library}) ? "open" : ""}>
+    <details class="advanced-search" id="advancedSearch" ${advancedActiveCount(target, {library}) > shownElsewhere ? "open" : ""}>
       <summary>Ricerca avanzata</summary>
       <div class="advanced-search-grid">
         ${fields.map((field) => `<label><span>${escapeHtml(field.label)}</span>${control(field)}</label>`).join("")}
@@ -3117,15 +3183,8 @@ function bindAdvancedSearch(target, onChange, {library = true} = {}) {
   });
 }
 
-async function renderCatalog() {
-  currentCatalogData = null;
-  const activeFacet = state.category
-    ? `Genere: ${state.category}`
-    : state.mechanic
-    ? `Meccanica: ${state.mechanic}`
-    : "";
-
-  app.innerHTML = `
+function classicCatalogMarkup(activeFacet) {
+  return `
     <section class="page-header catalog-page-header">
       <div class="page-header-copy">
         <div class="evening-row"><h1>Ludoteca</h1><button class="button button-ghost" type="button" id="tonightButton">Cosa giochiamo stasera?</button></div>
@@ -3200,6 +3259,113 @@ async function renderCatalog() {
       <nav class="pagination" id="pagination" aria-label="Paginazione"></nav>
     </section>
   `;
+}
+
+const PLAYED_TABS = [["", "Tutti"], ["true", "Giocati"], ["false", "Mai giocati"]];
+
+function newCatalogMarkup(activeFacet) {
+  const ascending = catalogSortAscending();
+  const cards = state.catalogView === "cards";
+  return `
+    <section class="nu-head">
+      <h1>Ludoteca</h1>
+      <section class="nu-stats" id="statsPanel" aria-label="Riepilogo ludoteca"></section>
+      ${activeFacet ? `<button class="active-facet-chip" id="clearFacet" type="button">${escapeHtml(activeFacet)} <span aria-hidden="true">×</span></button>` : ""}
+    </section>
+    <section class="catalog-workspace nu-workspace" aria-label="Ludoteca">
+      <span id="resultCount" hidden></span>
+      <section class="nu-tools nu-tools-library" aria-label="Ricerca catalogo">
+        <label class="nu-search">${icon("search")}<input id="searchInput" type="search" aria-label="Cerca per titolo"
+               placeholder="Cerca un gioco…" value="${escapeHtml(state.q)}" autocomplete="off"></label>
+        <div class="nu-tools-row">
+        <button class="nu-tonight" type="button" id="tonightButton">Cosa giochiamo stasera?</button>
+        <div class="nu-tabs" role="group" aria-label="Partite registrate">
+          ${PLAYED_TABS.map(([value, label]) => `<button type="button" data-played-tab="${value}" aria-pressed="${state.played === value}">${label}</button>`).join("")}
+        </div>
+        <select class="nu-select" id="typeFilter" aria-label="Tipo">
+          <option value="">Tutti i tipi</option>
+          <option value="standalone" ${state.itemType === "standalone" ? "selected" : ""}>Giochi base</option>
+          <option value="expansion" ${state.itemType === "expansion" ? "selected" : ""}>Espansioni</option>
+        </select>
+        <div class="nu-sort">
+          <select class="nu-select" id="sortField" aria-label="Ordina per">
+            ${Object.entries(catalogSortFieldLabels).map(([value, label]) => `<option value="${value}" ${currentCatalogSortField() === value ? "selected" : ""}>${label}</option>`).join("")}
+          </select>
+          <button class="nu-icon catalog-sort-direction" id="sortDirection" type="button" data-direction="${ascending ? "asc" : "desc"}"
+                  aria-label="Ordinamento ${ascending ? "crescente" : "decrescente"}"
+                  title="${ascending ? "Ordine crescente" : "Ordine decrescente"}">${icon(ascending ? "caret-up" : "caret-down")}</button>
+        </div>
+        ${advancedSearchToggleMarkup(state)}
+        <label class="nu-size" id="coverSizeField" title="Grandezza delle copertine" ${cards ? "" : "hidden"}>
+          <input id="coverSize" type="range" min="${COVER_SIZE.min}" max="${COVER_SIZE.max}" step="${COVER_SIZE.step}" value="${state.coverSize}" aria-label="Grandezza delle copertine">
+        </label>
+        <div class="catalog-view-switch nu-switch" role="group" aria-label="Vista catalogo">
+          <button class="view-switch-button ${cards ? "is-active" : ""}" id="cardViewButton" type="button"
+                  aria-label="Copertine" title="Copertine" aria-pressed="${cards}">${icon("catalog")}</button>
+          <button class="view-switch-button ${cards ? "" : "is-active"}" id="listViewButton" type="button"
+                  aria-label="Lista" title="Lista" aria-pressed="${!cards}">${icon("list")}</button>
+        </div>
+        </div>
+        <button class="nu-icon nu-add" id="scannerButton" type="button" aria-label="Aggiungi gioco" title="Aggiungi gioco"
+                aria-haspopup="dialog" aria-controls="scannerDialog">${icon("plus")}</button>
+      </section>
+      ${advancedSearchMarkup(state, {library: true})}
+      <section class="${catalogGridClass()}" id="catalogGrid" style="--cover-size:${state.coverSize}px">${skeletons()}</section>
+      <nav class="pagination nu-pagination" id="pagination" aria-label="Paginazione"></nav>
+    </section>
+  `;
+}
+
+function catalogGridClass() {
+  if (state.catalogView === "list") return "catalog-results catalog-results-list";
+  return isNewUi() ? "catalog-results nu-shelf" : `catalog-results catalog-results-cards catalog-columns-${state.cardsPerRow}`;
+}
+
+function syncPlayedTabs() {
+  document.querySelectorAll("[data-played-tab]").forEach((tab) => {
+    tab.setAttribute("aria-pressed", String(tab.dataset.playedTab === state.played));
+  });
+}
+
+function bindNewCatalogControls() {
+  document.querySelectorAll("[data-played-tab]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      if (tab.dataset.playedTab === state.played) return;
+      // Stesso filtro della ricerca avanzata: passa dal suo campo, così conteggio e stato restano uno solo.
+      const field = document.querySelector('[data-advanced-key="played"]');
+      field.value = tab.dataset.playedTab;
+      field.dispatchEvent(new Event("change"));
+    });
+  });
+  const size = document.querySelector("#coverSize");
+  size?.addEventListener("input", () => {
+    state.coverSize = Number(size.value);
+    document.querySelector("#catalogGrid")?.style.setProperty("--cover-size", `${state.coverSize}px`);
+  });
+  size?.addEventListener("change", () => window.localStorage.setItem("bgc.coverSize", String(state.coverSize)));
+}
+
+function bindPageSizeFilter() {
+  document.querySelector("#pageSizeFilter")?.addEventListener("change", (event) => {
+    const value = catalogPageSizeValues.has(event.target.value) ? event.target.value : "50";
+    if (state.pageSize === value) return;
+    state.pageSize = value;
+    state.limit = value === "all" ? CATALOG_ALL_LIMIT : Number(value);
+    state.offset = 0;
+    window.localStorage.setItem("bgc.catalogPageSize", value);
+    refreshCatalog();
+  });
+}
+
+async function renderCatalog() {
+  currentCatalogData = null;
+  const activeFacet = state.category
+    ? `Genere: ${state.category}`
+    : state.mechanic
+    ? `Meccanica: ${state.mechanic}`
+    : "";
+
+  app.innerHTML = isNewUi() ? newCatalogMarkup(activeFacet) : classicCatalogMarkup(activeFacet);
   document.querySelector("#tonightButton").addEventListener("click", openEvening);
 
   bindCatalogControls();
@@ -3266,15 +3432,8 @@ function bindCatalogControls() {
     syncCatalogSortControls();
   });
 
-  document.querySelector("#pageSizeFilter")?.addEventListener("change", (event) => {
-    const value = catalogPageSizeValues.has(event.target.value) ? event.target.value : "50";
-    if (state.pageSize === value) return;
-    state.pageSize = value;
-    state.limit = value === "all" ? CATALOG_ALL_LIMIT : Number(value);
-    state.offset = 0;
-    window.localStorage.setItem("bgc.catalogPageSize", value);
-    refreshCatalog();
-  });
+  bindPageSizeFilter();
+  bindNewCatalogControls();
 
   document.querySelector("#cardsPerRowFilter")?.addEventListener("change", (event) => {
     const value = Number(event.target.value);
@@ -3286,6 +3445,7 @@ function bindCatalogControls() {
 
   bindAdvancedSearch(state, () => {
     state.offset = 0;
+    syncPlayedTabs();
     refreshCatalog();
   });
 
@@ -3505,7 +3665,7 @@ function renderCatalogData(catalog) {
   if (!grid || !count) return;
 
   count.textContent = `${formatNumber(catalog.total, 0)} titoli`;
-  grid.className = `catalog-results ${state.catalogView === "list" ? "catalog-results-list" : `catalog-results-cards catalog-columns-${state.cardsPerRow}`}`;
+  grid.className = catalogGridClass();
 
   if (!catalog.items.length) {
     state.total = 0;
@@ -3554,7 +3714,12 @@ function renderCatalogData(catalog) {
         ${groups.map(({game, expansions}) => gameListRow(game, expansions)).join("")}
       `;
     } else {
-      grid.innerHTML = groups.map(({game, expansions}) => gameCard(game, expansions)).join("");
+      const card = isNewUi() ? shelfCard : gameCard;
+      grid.innerHTML = groups.map(({game, expansions}) => card(game, expansions)).join("");
+      grid.querySelectorAll("[data-quick-play]").forEach((button) => {
+        button.addEventListener("click", () => void openPlayDialog({
+          bggId: Number(button.dataset.quickPlay), title: button.dataset.playTitle, onSaved: () => refreshCatalog()}));
+      });
     }
     bindExpansionToggles();
     bindCatalogSortHeaders();
@@ -3567,17 +3732,31 @@ function renderPagination() {
   if (!container) return;
   const page = Math.floor(state.offset / state.limit) + 1;
   const pages = Math.max(1, Math.ceil(state.total / state.limit));
-  if (pages <= 1) {
+  const newUi = isNewUi();
+  if (newUi ? !state.total : pages <= 1) {
     container.innerHTML = "";
     container.hidden = true;
     return;
   }
   container.hidden = false;
+  // Nella nuova UI la scelta dei titoli per pagina sta qui, non tra i filtri.
+  const pageSize = newUi ? `
+    <label class="nu-page-size">Titoli per pagina
+      <select class="nu-select" id="pageSizeFilter">
+        ${["20", "50", "100", "250", "all"].map((value) => `<option value="${value}" ${state.pageSize === value ? "selected" : ""}>${value === "all" ? "Tutti" : value}</option>`).join("")}
+      </select>
+    </label>` : "";
+  if (pages <= 1) {
+    container.innerHTML = pageSize;
+    bindPageSizeFilter();
+    return;
+  }
   container.innerHTML = `
     <button class="button button-ghost" id="prevPage" ${page <= 1 ? "disabled" : ""}>← Precedente</button>
-    <span class="muted">Pagina ${page} di ${pages} · ${state.pageSize === "all" ? "tutti i titoli" : `${state.pageSize} per pagina`}</span>
-    <button class="button button-ghost" id="nextPage" ${page >= pages ? "disabled" : ""}>Successiva →</button>
+    <span class="muted">Pagina ${page} di ${pages}${newUi ? "" : ` · ${state.pageSize === "all" ? "tutti i titoli" : `${state.pageSize} per pagina`}`}</span>
+    <button class="button button-ghost" id="nextPage" ${page >= pages ? "disabled" : ""}>Successiva →</button>${pageSize}
   `;
+  if (newUi) bindPageSizeFilter();
   document.querySelector("#prevPage").addEventListener("click", () => {
     state.offset = Math.max(0, state.offset - state.limit);
     refreshCatalog();
@@ -4160,6 +4339,7 @@ async function loadRelevantExpansions(bggId) {
     const payload = await api(`/api/games/${bggId}/expansions`);
     if (!section.isConnected || !grid.isConnected) return;
     const items = Array.isArray(payload.items) ? payload.items : [];
+    setGameTabCount("espansioni", items.length, {hideEmpty: true});
     if (!items.length) {
       section.hidden = true;
       return;
@@ -4176,13 +4356,194 @@ async function loadRelevantExpansions(bggId) {
     }
   } catch (_) {
     section.hidden = true;
+    setGameTabCount("espansioni", 0, {hideEmpty: true});
   }
+}
+
+// ---------------------------------------------------------------------------
+// Nuova scheda gioco: testata con copertina e dati, poi le schede.
+// ---------------------------------------------------------------------------
+const GAME_TABS = [
+  ["panoramica", "Panoramica"],
+  ["regole", "Regole"],
+  ["partite", "Partite"],
+  ["espansioni", "Espansioni"],
+  ["video", "Video"],
+];
+// La scheda aperta resta tale quando la pagina dello stesso gioco si ridisegna (voto, partita, documento).
+const openGameTab = {bggId: null, tab: "panoramica"};
+
+function newDetailMarkup(detail) {
+  const {game, type, collection, bgg, metadata, categories, mechanics} = detail;
+  const cover = metadata.cover_url ? coverSrc(game.bgg_id) : "";
+  const meta = [game.year_published, type, collection.own ? "In ludoteca" : "Nel catalogo locale"].filter(Boolean);
+  const voters = Number(bgg.users_rated) || 0;
+  const language = languageDependenceText(bgg.language_dependence);
+  const panels = {
+    panoramica: `
+      <div class="nu-overview">
+        ${detail.descriptionPanel}
+        <section class="nu-recent" aria-labelledby="gameRecentTitle">
+          <h2 id="gameRecentTitle">Ultime partite</h2>
+          <div id="gameRecentPlays"><p class="muted" role="status">Caricamento…</p></div>
+        </section>
+      </div>`,
+    regole: detail.rulesSection,
+    partite: `<section class="nu-game-plays" id="gamePlaysPanel" aria-label="Partite registrate"><p class="muted" role="status">Caricamento…</p></section>`,
+    espansioni: detail.expansionsSection,
+    video: detail.tutorialsSection,
+  };
+  return `
+    ${detailBackLink("/", "Torna alla ludoteca")}
+    <section class="nu-game" data-box-host>
+      <div class="nu-ambient" aria-hidden="true" ${cover ? `style="--cover:url('${escapeHtml(cover)}')"` : ""}></div>
+      <div class="nu-game-cover game-summary-cover">
+        <div class="detail-cover nu-box">
+          ${cover
+            ? `<img class="cover-image" src="${cover}" alt="Cover di ${escapeHtml(game.title)}" referrerpolicy="no-referrer">`
+            : `<span class="cover-initials">${escapeHtml(initials(game.title))}</span>`}
+        </div>
+      </div>
+      <header class="nu-game-head">
+        <div class="nu-game-title">
+          <h1>${escapeHtml(game.title)}</h1>
+          <p class="nu-game-meta">${meta.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}</p>
+          <div class="game-title-rating" role="group" aria-label="Valutazione personale">
+            ${starRatingMarkup(game.progress?.rating, {interactive: true})}
+          </div>
+        </div>
+        <dl class="nu-facts">
+          ${playerChartMarkup(game, metadata.metadata?.player_poll)}
+          <div><dt>Durata</dt><dd>${escapeHtml(timeText(game))}</dd></div>
+          <div><dt>Complessità</dt><dd>${bgg.average_weight ? `${formatNumber(bgg.average_weight, 2)} <small>/ 5</small>` : "—"}</dd></div>
+          <div class="nu-fact-rating"><dt>Voto BGG</dt><dd>${bgg.average ? `<b aria-hidden="true">★</b> ${formatNumber(bgg.average, 1)}${voters ? ` <small title="${formatNumber(voters, 0)} votanti">${compactCount(voters)}</small>` : ""}` : "—"}</dd></div>
+          <div class="nu-fact-minor"><dt>Età ufficiale</dt><dd>${escapeHtml(ageText(game))}</dd></div>
+          <div class="nu-fact-minor"><dt>Dipendenza lingua</dt><dd ${bgg.language_dependence ? `title="${escapeHtml(bgg.language_dependence)}"` : ""}>${escapeHtml(language)}</dd></div>
+        </dl>
+        <div class="nu-actions">
+          <button class="button button-primary" id="gameAddPlay" type="button"
+                  title="Registra una partita: il gioco risulterà giocato">${icon("plus")}<span>Registra partita</span></button>
+          <button class="button button-ghost" id="gameAskRule" type="button">Chiedi una regola</button>
+          <button class="button button-ghost" id="gameTable" type="button">Al tavolo</button>
+        </div>
+        <div class="nu-actions-minor game-primary-actions">
+          <a class="game-quick-rulebook" id="gameQuickRulebook" target="_blank" rel="noopener noreferrer" hidden title="Apri regolamento">${icon("book")}<span>Apri regolamento</span></a>
+          ${collection.own ? "" : `<button class="button button-ghost" id="addToLibrary" type="button">${icon("plus")} Aggiungi alla ludoteca</button>`}
+          ${detail.stateActions}
+        </div>
+      </header>
+      <aside class="nu-game-more" aria-label="Dettagli">
+        <dl>
+          <div class="nu-only-mobile"><dt>Età ufficiale</dt><dd>${escapeHtml(ageText(game))}</dd></div>
+          <div class="nu-only-mobile"><dt>Dipendenza lingua</dt><dd>${escapeHtml(language)}</dd></div>
+          ${categories.length ? `<div><dt>Generi</dt><dd class="bgg-term-list">${bggTermChips(categories, {kind: "category"})}</dd></div>` : ""}
+          ${mechanics.length ? `<div><dt>Meccaniche</dt><dd class="bgg-term-list">${bggTermChips(mechanics, {limit: 8, kind: "mechanic"})}</dd></div>` : ""}
+        </dl>
+        <a class="external-link game-bgg-link" href="https://boardgamegeek.com/boardgame/${game.bgg_id}"
+           target="_blank" rel="noopener noreferrer">Apri su BoardGameGeek ${icon("external")}</a>
+      </aside>
+      <div class="nu-game-tabs" role="tablist" aria-label="Sezioni della scheda">
+        ${GAME_TABS.map(([key, label]) => `<button type="button" role="tab" id="gameTab-${key}" data-game-tab="${key}"
+          aria-controls="gamePanel-${key}" aria-selected="false" tabindex="-1">${label}<small></small></button>`).join("")}
+      </div>
+      <div class="nu-game-panels">
+        ${GAME_TABS.map(([key]) => `<div role="tabpanel" id="gamePanel-${key}" aria-labelledby="gameTab-${key}" hidden>${panels[key]}</div>`).join("")}
+      </div>
+    </section>
+  `;
+}
+
+function showGameTab(key, {reveal = false} = {}) {
+  const tabs = [...document.querySelectorAll("[data-game-tab]")];
+  const target = tabs.find((tab) => tab.dataset.gameTab === key && !tab.hidden) || tabs[0];
+  if (!target) return;
+  openGameTab.tab = target.dataset.gameTab;
+  for (const tab of tabs) {
+    const selected = tab === target;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    document.querySelector(`#gamePanel-${tab.dataset.gameTab}`).hidden = !selected;
+  }
+  const bar = target.parentElement;
+  if (bar.scrollWidth > bar.clientWidth) bar.scrollTo({left: target.offsetLeft - 16});
+  if (!reveal) return;
+  // Con la barra agganciata in alto, il nuovo contenuto parte dal suo inizio.
+  const hidden = document.querySelector(".nu-game-panels").getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+  if (hidden < 0) window.scrollBy({top: hidden, behavior: "instant"});
+}
+
+// Conteggio accanto al nome della scheda; una scheda senza contenuti possibili sparisce.
+function setGameTabCount(key, count, {hideEmpty = false} = {}) {
+  const tab = document.querySelector(`[data-game-tab="${key}"]`);
+  if (!tab) return;
+  tab.querySelector("small").textContent = count ? formatNumber(count, 0) : "";
+  tab.hidden = hideEmpty && !count;
+  if (tab.hidden && openGameTab.tab === key) showGameTab("panoramica");
+}
+
+function bindGameTabs(bggId) {
+  if (openGameTab.bggId !== Number(bggId)) Object.assign(openGameTab, {bggId: Number(bggId), tab: "panoramica"});
+  if (new URLSearchParams(window.location.search).has("expansion")) openGameTab.tab = "espansioni";
+  const tabs = [...document.querySelectorAll("[data-game-tab]")];
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => showGameTab(tab.dataset.gameTab, {reveal: true}));
+    tab.addEventListener("keydown", (event) => {
+      const visible = tabs.filter((item) => !item.hidden);
+      const index = visible.indexOf(tab);
+      const next = {ArrowRight: visible[(index + 1) % visible.length], ArrowLeft: visible.at(index - 1),
+        Home: visible[0], End: visible.at(-1)}[event.key];
+      if (!next) return;
+      event.preventDefault();
+      showGameTab(next.dataset.gameTab, {reveal: true});
+      next.focus({preventScroll: true});
+    });
+  }
+  showGameTab(openGameTab.tab);
+  document.querySelector("#gameAskRule").addEventListener("click", () => {
+    showGameTab("regole");
+    const question = document.querySelector("#ragQuestion");
+    if (question && !question.disabled) question.focus();
+    else document.querySelector("#gameTab-regole").focus();
+  });
+}
+
+async function loadGamePlays(game, imported = 0) {
+  const recent = document.querySelector("#gameRecentPlays");
+  const panel = document.querySelector("#gamePlaysPanel");
+  try {
+    const [plays] = await Promise.all([api(`/api/plays?bgg_id=${game.bgg_id}&limit=100`), loadPlayerProfiles()]);
+    if (!panel.isConnected) return;
+    setGameTabCount("partite", plays.total);
+    if (!plays.items.length) {
+      const empty = `<p class="muted">Nessuna partita registrata${imported
+        ? `; BoardGameGeek ne riporta ${formatNumber(imported, 0)}` : ""}.</p>`;
+      recent.innerHTML = empty;
+      panel.innerHTML = empty;
+      return;
+    }
+    recent.innerHTML = groupPlaysByDay(plays.items).slice(0, 3).map(recentPlayLine).join("");
+    panel.innerHTML = `<div class="plays-log">${playDiaryMarkup(plays.items, {showGame: false})}</div>
+      <a class="nu-link" href="/plays?game=${game.bgg_id}" data-nav>Apri nel diario delle partite</a>`;
+    bindPlayDiary(panel, plays.items, () => renderDetail(game.bgg_id));
+  } catch (error) {
+    if (!panel.isConnected) return;
+    for (const node of [recent, panel]) showSectionError(node, `Partite: ${error.message}`, () => void loadGamePlays(game, imported));
+  }
+}
+
+function recentPlayLine(day) {
+  const game = day.games[0];
+  return `<div class="nu-recent-line">
+    <time datetime="${escapeHtml(day.date)}">${escapeHtml(playDate(day.date, {day: "numeric", month: "short"}))}</time>
+    <div class="nu-play-result">${playScoresMarkup(game) || playResultSummary(game) || `<span class="muted">${game.plays.length === 1 ? "Esito non indicato" : `${game.plays.length} partite`}</span>`}</div>
+    ${playAvatarsMarkup(game)}
+  </div>`;
 }
 
 async function renderDetail(bggId) {
   app.innerHTML = `
     ${detailBackLink("/", "Torna alla ludoteca")}
-    <section class="game-page game-page-loading">
+    <section class="game-page game-page-loading ${isNewUi() ? "nu-game-loading" : ""}">
       <div class="game-summary-rail"><div class="skeleton"></div></div>
       <div class="game-main"><div class="skeleton"></div></div>
     </section>
@@ -4208,7 +4569,63 @@ async function renderDetail(bggId) {
     const mechanics = Array.isArray(metadata.metadata?.mechanics) ? metadata.metadata.mechanics : [];
     const importedPlays = Number(game.progress?.imported_num_plays || 0);
 
-    app.innerHTML = `
+    // Frammenti uguali nelle due interfacce: stessi id, quindi stesse funzioni.
+    const stateActions = `
+              <button class="game-state-icon ${game.progress?.completed ? "completion-button is-completed" : "completion-button"}"
+                      id="toggleCompleted" type="button"
+                      aria-pressed="${game.progress?.completed ? "true" : "false"}"
+                      aria-label="${game.progress?.completed ? "Rimuovi completamento" : "Segna come completato"}"
+                      title="${game.progress?.completed ? "Completato" : "Segna come completato"}">
+                <span aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#i-crown"/></svg></span>
+              </button>
+              ${game.progress?.completed ? `
+                <label class="completion-date-editor" for="completionDate">
+                  <span>Completato il</span>
+                  <input id="completionDate" type="date"
+                         value="${escapeHtml(game.progress.completed_at || "")}"
+                         max="${new Date().toISOString().slice(0, 10)}">
+                </label>
+                <button class="button button-ghost completion-date-save" id="saveCompletionDate" type="button">Salva data</button>
+              ` : ""}
+              ${collection.own ? `
+                <button class="game-state-icon game-remove-library" id="removeFromLibrary" type="button"
+                        aria-label="Rimuovi dalla ludoteca" title="Rimuovi dalla ludoteca">
+                  ${icon("trash")}
+                </button>
+              ` : ""}
+    `;
+    const descriptionPanel = `
+          <section class="game-description-panel">
+            <div class="game-description-text" id="gameDescriptionText" data-source="${descriptionSource}">${description}</div>
+            <p class="game-description-sources" id="gameDescriptionSources" ${aiDescription ? "" : "hidden"}>${escapeHtml(descriptionSourcesText(game.description_ai))}</p>
+            <div class="game-description-actions">
+              <button class="game-description-toggle" id="toggleDescription" type="button" aria-expanded="false" aria-controls="gameDescriptionText" hidden>Leggi tutto</button>
+              <button class="button button-ghost" id="regenerateDescription" type="button" aria-label="Rigenera descrizione"
+                      title="Riscrive la descrizione con il prompt e i provider attuali">${icon("refresh")}<span>Rigenera descrizione</span></button>
+            </div>
+          </section>
+    `;
+    const expansionsSection = `
+          <section class="game-section relevant-expansions-section" id="relevantExpansionsSection" aria-labelledby="relevantExpansionsTitle">
+            <div class="simple-rulebook-head">
+              <h2 class="eyebrow section-eyebrow" id="relevantExpansionsTitle">Espansioni</h2>
+            </div>
+            <div class="relevant-expansions-grid" id="relevantExpansionsGrid">
+              <div class="skeleton"></div><div class="skeleton"></div>
+            </div>
+          </section>
+    `;
+    const tutorialsSection = `
+          <section class="game-section tutorial-videos-section" id="gameTutorials" aria-label="Video tutorial">
+            <p class="muted" role="status">Caricamento video tutorial…</p>
+          </section>`;
+    const rulesSection = `
+          <section class="game-section rules-workspace rules-simple" id="gameRules" aria-label="Regolamento">
+            <p class="muted" role="status">Caricamento documenti…</p>
+          </section>`;
+    const mediaSections = tutorialsSection + rulesSection;
+
+    const classicMarkup = () => `
       ${detailBackLink("/", "Torna alla ludoteca")}
 
       <section class="game-page game-centric-detail">
@@ -4268,60 +4685,18 @@ async function renderDetail(bggId) {
               <button type="button" class="button button-ghost" id="gameTable">Al tavolo</button>
               <a class="game-quick-rulebook" id="gameQuickRulebook" target="_blank" rel="noopener noreferrer" hidden aria-label="Apri regolamento" title="Apri regolamento">${icon("book")}<span>Apri regolamento</span></a>
               ${collection.own ? "" : `<button class="button button-ghost" id="addToLibrary" type="button">${icon("plus")} Aggiungi alla ludoteca</button>`}
-              <button class="game-state-icon ${game.progress?.completed ? "completion-button is-completed" : "completion-button"}"
-                      id="toggleCompleted" type="button"
-                      aria-pressed="${game.progress?.completed ? "true" : "false"}"
-                      aria-label="${game.progress?.completed ? "Rimuovi completamento" : "Segna come completato"}"
-                      title="${game.progress?.completed ? "Completato" : "Segna come completato"}">
-                <span aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#i-crown"/></svg></span>
-              </button>
-              ${game.progress?.completed ? `
-                <label class="completion-date-editor" for="completionDate">
-                  <span>Completato il</span>
-                  <input id="completionDate" type="date"
-                         value="${escapeHtml(game.progress.completed_at || "")}"
-                         max="${new Date().toISOString().slice(0, 10)}">
-                </label>
-                <button class="button button-ghost completion-date-save" id="saveCompletionDate" type="button">Salva data</button>
-              ` : ""}
-              ${collection.own ? `
-                <button class="game-state-icon game-remove-library" id="removeFromLibrary" type="button"
-                        aria-label="Rimuovi dalla ludoteca" title="Rimuovi dalla ludoteca">
-                  ${icon("trash")}
-                </button>
-              ` : ""}
-            </div>
+${stateActions}            </div>
           </header>
 
-          <section class="game-description-panel">
-            <div class="game-description-text" id="gameDescriptionText" data-source="${descriptionSource}">${description}</div>
-            <p class="game-description-sources" id="gameDescriptionSources" ${aiDescription ? "" : "hidden"}>${escapeHtml(descriptionSourcesText(game.description_ai))}</p>
-            <div class="game-description-actions">
-              <button class="game-description-toggle" id="toggleDescription" type="button" aria-expanded="false" aria-controls="gameDescriptionText" hidden>Leggi tutto</button>
-              <button class="button button-ghost" id="regenerateDescription" type="button" aria-label="Rigenera descrizione"
-                      title="Riscrive la descrizione con il prompt e i provider attuali">${icon("refresh")}<span>Rigenera descrizione</span></button>
-            </div>
-          </section>
-
-          <section class="game-section relevant-expansions-section" id="relevantExpansionsSection" aria-labelledby="relevantExpansionsTitle">
-            <div class="simple-rulebook-head">
-              <h2 class="eyebrow section-eyebrow" id="relevantExpansionsTitle">Espansioni</h2>
-            </div>
-            <div class="relevant-expansions-grid" id="relevantExpansionsGrid">
-              <div class="skeleton"></div><div class="skeleton"></div>
-            </div>
-          </section>
-
-          <section class="game-section tutorial-videos-section" id="gameTutorials" aria-label="Video tutorial">
-            <p class="muted" role="status">Caricamento video tutorial…</p>
-          </section>
-          <section class="game-section rules-workspace rules-simple" id="gameRules" aria-label="Regolamento">
-            <p class="muted" role="status">Caricamento documenti…</p>
-          </section>
-
-        </article>
+${descriptionPanel}
+${expansionsSection}
+${mediaSections}        </article>
       </section>
     `;
+    const detail = {game, type, collection, bgg, metadata, categories, mechanics,
+      stateActions, descriptionPanel, expansionsSection, tutorialsSection, rulesSection};
+    app.innerHTML = isNewUi() ? newDetailMarkup(detail) : classicMarkup();
+    if (isNewUi()) bindGameTabs(game.bgg_id);
 
     setupDescriptionClamp();
     document.querySelectorAll(".cover-rating-overlay .personal-stars, .game-title-rating .personal-stars").forEach((group) => {
@@ -4431,7 +4806,8 @@ async function renderDetail(bggId) {
     });
     ensureGameDescription(game.bgg_id);
     void loadRelevantExpansions(game.bgg_id);
-    void refreshGamePlayCount(game, importedPlays);
+    if (isNewUi()) void loadGamePlays(game, importedPlays);
+    else void refreshGamePlayCount(game, importedPlays);
     document.querySelector("#gameTable").onclick = () => startTable(game);
     document.querySelector("#gameAddPlay")?.addEventListener("click", () => {
       void openPlayDialog({
@@ -4491,6 +4867,7 @@ async function loadGameDocuments(section, game) {
     return;
   }
   if (!section.isConnected) return;
+  setGameTabCount("regole", documents.length);
   const rulebooks = documents.filter((item) => item.document_type === "rulebook");
   const first = rulebooks.find((item) => item.source?.official && /^it(?:-|$)/i.test(item.language))
     || rulebooks.find((item) => item.source?.official) || rulebooks[0];
@@ -4510,7 +4887,7 @@ async function loadGameDocuments(section, game) {
       <button class="button button-ghost" id="addDocument" type="button">Carica PDF</button>
     </div>
     <p id="gameDiscoveryStatus" hidden></p>
-    ${documents.length ? `<details id="gameDocumentsDisclosure">
+    ${documents.length ? `<details id="gameDocumentsDisclosure" ${isNewUi() ? "open" : ""}>
       <summary>Documenti del gioco (${documents.length})</summary>
       <div class="game-document-list" id="gameDocumentList">${documents.map(documentCard).join("")}</div>
     </details>` : ""}
@@ -4544,6 +4921,7 @@ async function loadGameTutorials(section, bggId) {
     const tutorials = await api(`/api/games/${bggId}/tutorial-videos`);
     if (!section.isConnected) return;
     const items = tutorials.items || [];
+    setGameTabCount("video", items.length);
     section.innerHTML = `
       <div class="simple-rulebook-head">
         <h2 class="eyebrow section-eyebrow">Video tutorial</h2>
@@ -6510,6 +6888,89 @@ function playDiaryMarkup(plays, {showGame = true, months = true} = {}) {
   }).join("");
 }
 
+// Chi ha giocato, in cerchietti: i giocatori fissi portano al profilo.
+function playAvatarsMarkup(game) {
+  const participants = new Map();
+  for (const play of game.plays) {
+    for (const player of play.players || []) {
+      const profile = player.profile_id ? profileById(player.profile_id) : profileForName(player.name);
+      participants.set(playerNameKey(profile?.name || player.name), {profile, name: profile?.name || player.name || "Giocatore"});
+    }
+  }
+  const extra = Math.max(0, ...game.plays.map((play) => Number(play.player_count || 0) - (play.players || []).length));
+  if (!participants.size && !extra) return "";
+  return `<span class="nu-avatars">${[...participants.values()].map(({profile, name}) => {
+    const inner = `${playerAvatar(profile, {name})}<span class="nu-sr">${escapeHtml(name)}</span>`;
+    return profile
+      ? `<a href="${playerHref(profile)}" data-nav title="Profilo di ${escapeHtml(name)}">${inner}</a>`
+      : `<span title="${escapeHtml(name)}">${inner}</span>`;
+  }).join("")}${extra ? `<span class="nu-avatars-more">+${extra}</span>` : ""}</span>`;
+}
+
+// Punteggi accanto ai nomi: solo per una partita singola con punti.
+function playScoresMarkup(game) {
+  const play = game.plays[0];
+  if (game.plays.length > 1 || play.play_mode === "cooperative" || !(play.players || []).some((entry) => entry.score)) return "";
+  return playPlayersMarkup(play);
+}
+
+// Nuovo diario: un riquadro per gioco e per giorno, raccolti per mese.
+function playNightCard(game, day, {featured = false} = {}) {
+  const plays = game.plays;
+  const single = plays.length === 1;
+  const play = plays[0];
+  const notes = latestPlayText(plays, "notes");
+  const result = playScoresMarkup(game) || playResultSummary(game);
+  const dayText = playDate(day.date, {weekday: "long", day: "numeric", month: "long"});
+  const href = `/games/${Number(game.bgg_id)}`;
+  return `
+    <article class="nu-night ${featured ? "is-featured" : ""}" data-play-group="${escapeHtml(`${day.date}:${game.bgg_id}`)}" data-box-host>
+      <a class="nu-night-cover" href="${href}" data-nav tabindex="-1" aria-hidden="true"><span class="nu-box">
+        ${game.has_cover ? `<img src="${coverSrc(game.bgg_id)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="cover-initials">${escapeHtml(initials(game.title))}</span>`}
+      </span></a>
+      <div class="nu-night-body">
+        <time datetime="${escapeHtml(day.date)}">${escapeHtml(dayText)}</time>
+        <h3><a href="${href}" data-nav>${escapeHtml(game.title)}</a></h3>
+        ${game.activities.length ? `<p class="nu-night-activity">${escapeHtml(game.activities.join(" · "))}</p>` : ""}
+        <div class="nu-play-result">${!single && !playResultCountsPlays(game) ? `<span class="nu-night-count">${plays.length} partite</span>` : ""}${result}</div>
+        ${notes ? `<p class="nu-night-notes">${escapeHtml(notes)}</p>` : ""}
+        <div class="nu-night-foot">
+          ${playAvatarsMarkup(game)}
+          ${game.minutes ? `<span>${escapeHtml(playDuration(game.minutes))}</span>` : ""}
+          ${game.location ? `<span>${escapeHtml(game.location)}</span>` : ""}
+          ${plays.some((item) => item.completed_game) ? `<span class="play-outcome is-completed">${icon("crown")}Completato</span>` : ""}
+        </div>
+      </div>
+      <div class="nu-night-actions">
+        <button class="nu-icon" type="button" data-play-again="${Number(game.bgg_id)}" data-play-title="${escapeHtml(game.title)}"
+                aria-label="Registra un'altra partita a ${escapeHtml(game.title)}" title="Registra un'altra partita">${icon("plus")}</button>
+        <button class="nu-icon" type="button" ${single ? `data-play-edit="${Number(play.id)}"` : `data-play-group-edit="${Number(play.id)}"`}
+                aria-label="Modifica ${single ? "la partita" : "le partite"} del ${escapeHtml(dayText.toLowerCase())} a ${escapeHtml(game.title)}" title="Modifica">${icon("pencil")}</button>
+      </div>
+    </article>`;
+}
+
+function playNightsMarkup(plays, {partial = false, featured = false} = {}) {
+  const months = new Map();
+  for (const day of groupPlaysByDay(plays)) {
+    const key = day.date.slice(0, 7);
+    if (!months.has(key)) months.set(key, []);
+    months.get(key).push(day);
+  }
+  return [...months].map(([key, days], index) => {
+    const count = days.reduce((sum, day) => sum + day.count, 0);
+    const minutes = days.reduce((sum, day) => sum + day.minutes, 0);
+    // L'ultimo mese può continuare nella pagina successiva: il totale sarebbe sbagliato.
+    const complete = !(partial && index === months.size - 1);
+    return `<section class="nu-month">
+      <h2>${escapeHtml(playDate(`${key}-01`, {month: "long", year: "numeric"}))}</h2>
+      ${complete ? `<p class="muted">${count} ${count === 1 ? "partita" : "partite"} in ${days.length} ${days.length === 1 ? "giorno" : "giorni"}${minutes ? `, ${escapeHtml(playDuration(minutes))}` : ""}</p>` : ""}
+      <div class="nu-nights">${days.flatMap((day, dayIndex) => day.games.map((game, gameIndex) =>
+        playNightCard(game, day, {featured: featured && !index && !dayIndex && !gameIndex}))).join("")}</div>
+    </section>`;
+  }).join("");
+}
+
 function bindPlayDiary(root, plays, onSaved) {
   root.querySelectorAll("[data-play-edit]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -7525,7 +7986,11 @@ function playPeopleStrip(summary) {
 }
 
 function renderPagedDiary(list, params, plays) {
-  list.innerHTML = playDiaryMarkup(plays.items) + (plays.next
+  const filtered = playsState.q || playsState.player || playsState.bggId;
+  const diary = isNewUi()
+    ? playNightsMarkup(plays.items, {partial: Boolean(plays.next), featured: !filtered})
+    : playDiaryMarkup(plays.items);
+  list.innerHTML = diary + (plays.next
     ? `<div class="library-actions">
         <button class="button button-ghost" id="loadPreviousPlays" type="button">Carica le precedenti</button>
         <span class="muted" role="status">${formatNumber(plays.items.length, 0)} di ${formatNumber(plays.total, 0)} partite</span>
@@ -7637,7 +8102,7 @@ async function refreshPlaysPage() {
       await renderPlayStats(list, {player: playsState.player, onSaved: () => refreshPlaysPage()});
       return;
     }
-    list.className = "plays-log";
+    list.className = isNewUi() ? "nu-diary" : "plays-log";
     if (!plays.items.length) {
       list.innerHTML = `<div class="empty trophy-empty">
         <strong>${summary.plays ? "Nessuna partita corrisponde ai filtri." : "Nessuna partita registrata."}</strong>
@@ -7652,17 +8117,8 @@ async function refreshPlaysPage() {
   }
 }
 
-async function renderPlays() {
-  if (/^\/completed\/?$/.test(window.location.pathname)) {
-    history.replaceState({}, "", "/plays");
-    playsState.view = "games";
-  }
-  const params = new URLSearchParams(window.location.search);
-  playsState.bggId = Number(params.get("game")) || null;
-  if (params.get("player")) playsState.player = params.get("player");
-  document.title = "Partite · BoardGameCompanion";
-  const views = [["log", "list", "Diario"], ["stats", "chart", "Statistiche"], ["games", "catalog", "Giochi"]];
-  app.innerHTML = `
+function classicPlaysMarkup(views) {
+  return `
     <section class="page-header catalog-page-header plays-header">
       <div class="page-header-copy">
         <h1>Partite</h1>
@@ -7700,6 +8156,53 @@ async function renderPlays() {
       </div>
     </section>
   `;
+}
+
+function newPlaysMarkup(views) {
+  return `
+    <section class="nu-head">
+      <h1>Partite</h1>
+      <section class="nu-stats" aria-label="Riepilogo partite">
+        <div class="stat"><strong id="playsStatPlays">—</strong><span>Partite</span></div>
+        <div class="stat"><strong id="playsStatHours">—</strong><span>Di gioco</span></div>
+        <div class="stat"><strong id="playsStatGames">—</strong><span>Giochi giocati</span></div>
+        <div class="stat"><strong id="playsStatCompleted">—</strong><span>Completati</span></div>
+      </section>
+      <p class="nu-sr" id="playsSummary" aria-live="polite">Caricamento…</p>
+    </section>
+    <section class="nu-people" aria-label="Profili dei giocatori">
+      <div id="playsPeople"></div>
+      <button class="button button-primary" id="playsAdd" type="button">${icon("plus")}<span>Registra partita</span></button>
+    </section>
+    <section class="catalog-workspace nu-workspace" aria-label="Partite">
+      <section class="nu-tools" aria-label="Filtra partite">
+        <label class="nu-search">${icon("search")}<input id="playsQuery" type="search" autocomplete="off" placeholder="Cerca gioco, giocatore, scenario, note…"
+               aria-label="Cerca nelle partite" value="${escapeHtml(playsState.q)}"></label>
+        <select class="nu-select" id="playsPlayer" aria-label="Giocatore"><option value="">Tutti i giocatori</option></select>
+        <div class="catalog-view-switch nu-switch nu-switch-labels" role="group" aria-label="Vista">
+          ${views.map(([key, iconName, label]) => `<button class="view-switch-button ${playsState.view === key ? "is-active" : ""}" type="button" data-plays-view="${key}"
+                  aria-pressed="${playsState.view === key}">${icon(iconName)}<span>${label}</span></button>`).join("")}
+        </div>
+      </section>
+      <div class="plays-filters" id="playsFilters" hidden></div>
+      <div class="plays-layout is-wide">
+        <div class="nu-diary" id="playsList">${skeletons()}</div>
+      </div>
+    </section>
+  `;
+}
+
+async function renderPlays() {
+  if (/^\/completed\/?$/.test(window.location.pathname)) {
+    history.replaceState({}, "", "/plays");
+    playsState.view = "games";
+  }
+  const params = new URLSearchParams(window.location.search);
+  playsState.bggId = Number(params.get("game")) || null;
+  if (params.get("player")) playsState.player = params.get("player");
+  document.title = "Partite · BoardGameCompanion";
+  const views = [["log", "list", "Diario"], ["stats", "chart", "Statistiche"], ["games", "catalog", "Giochi"]];
+  app.innerHTML = isNewUi() ? newPlaysMarkup(views) : classicPlaysMarkup(views);
   let searchTimer = null;
   const query = document.querySelector("#playsQuery");
   query.addEventListener("input", () => {
@@ -10413,6 +10916,17 @@ settingsButton.addEventListener("click", () => {
   closeSidebar();
   void openSettingsDialog("general");
 });
+// Le due interfacce condividono dati e funzioni: cambiarla ridisegna solo la pagina aperta.
+async function switchUi(enabled) {
+  setNewUi(enabled);
+  closeSidebar();
+  await route();
+  showToast(enabled
+    ? "Nuova UI attiva su questo dispositivo."
+    : "UI precedente attiva su questo dispositivo. Torni alla nuova dal menu.");
+}
+uiSwitchButton.addEventListener("click", () => void switchUi(!isNewUi()));
+settingsClassicUi.addEventListener("change", () => void switchUi(!settingsClassicUi.checked));
 settingsCollapseExpansions?.addEventListener("change", (event) => {
   state.collapseExpansions = Boolean(event.currentTarget.checked);
   state.expandedGameGroups.clear();

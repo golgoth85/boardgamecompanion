@@ -8,6 +8,15 @@
   <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
   <link rel="stylesheet" href="/static/app.css">
   <link rel="stylesheet" href="/static/game-centric.css">
+  <link rel="stylesheet" href="/static/ui-nuova.css">
+  <script>
+    // Prima del primo disegno: UI nuova, oppure la precedente se scelta su questo dispositivo (ui-mode.js).
+    try {
+      document.documentElement.dataset.ui = localStorage.getItem("bgc.ui") === "classica" ? "classica" : "nuova";
+    } catch (_) {
+      document.documentElement.dataset.ui = "nuova";
+    }
+  </script>
 </head>
 <body>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -84,6 +93,11 @@
                 aria-label="Accendi il PC di LM Studio" title="Wake-on-LAN: accendi il PC di LM Studio">
           <span class="sidebar-wol-icon" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#i-power"/></svg></span>
           <span>Accendi PC AI</span>
+        </button>
+        <button class="sidebar-ui-switch" id="uiSwitchButton" type="button">
+          <svg class="icon" aria-hidden="true"><use href="/static/icons.svg#i-layers"/></svg>
+          <span class="when-new-ui">Torna alla UI precedente</span>
+          <span class="when-classic-ui">Passa alla nuova UI</span>
         </button>
       </div>
     </aside>
@@ -234,6 +248,10 @@
           <label class="settings-check">
             <input id="settingsCollapseExpansions" type="checkbox">
             <span>Raggruppa le espansioni sotto il gioco base</span>
+          </label>
+          <label class="settings-check">
+            <input id="settingsClassicUi" type="checkbox">
+            <span>Usa la UI precedente su questo dispositivo</span>
           </label>
         </section>
 
