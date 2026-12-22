@@ -192,7 +192,7 @@ def test_new_ui_assets_and_switch_are_served(tmp_path: Path) -> None:
         index = client.get("/").text
         css = client.get("/static/ui-nuova.css")
         mode = client.get("/static/ui-mode.js")
-        fonts = [client.get(f"/static/figtree-{name}.woff2") for name in ("latin", "latin-ext")]
+        fonts = [client.get(f"/static/titillium-web-{subset}-{weight}.woff2") for subset in ("latin", "latin-ext") for weight in (400, 600, 700)]
 
     # La scelta si applica prima del corpo della pagina; il foglio nuovo segue quelli esistenti.
     assert index.index("game-centric.css") < index.index("ui-nuova.css") < index.index("<body>")

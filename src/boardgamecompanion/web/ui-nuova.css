@@ -3,18 +3,47 @@
    portano il prefisso html[data-ui="nuova"]: con la UI precedente questo file non cambia nulla,
    salvo il pulsante per passare da una all'altra. */
 
+/* Titillium Web ha tagli fissi: ogni intervallo indica quali pesi della UI usano quel taglio. */
 @font-face {
-  font-family: Figtree;
-  font-weight: 400 700;
+  font-family: "Titillium Web";
+  font-weight: 100 500;
   font-display: swap;
-  src: url(/static/figtree-latin-ext.woff2) format("woff2");
+  src: url(/static/titillium-web-latin-ext-400.woff2) format("woff2");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: Figtree;
-  font-weight: 400 700;
+  font-family: "Titillium Web";
+  font-weight: 100 500;
   font-display: swap;
-  src: url(/static/figtree-latin.woff2) format("woff2");
+  src: url(/static/titillium-web-latin-400.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Titillium Web";
+  font-weight: 501 640;
+  font-display: swap;
+  src: url(/static/titillium-web-latin-ext-600.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Titillium Web";
+  font-weight: 501 640;
+  font-display: swap;
+  src: url(/static/titillium-web-latin-600.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Titillium Web";
+  font-weight: 641 900;
+  font-display: swap;
+  src: url(/static/titillium-web-latin-ext-700.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Titillium Web";
+  font-weight: 641 900;
+  font-display: swap;
+  src: url(/static/titillium-web-latin-700.woff2) format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
@@ -35,7 +64,7 @@ html[data-ui="nuova"] {
   --muted: #a5b0c5;
   --nu-dim: #8592aa;
   --nu-night: #14203a;
-  font-family: Figtree, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: "Titillium Web", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 html[data-ui="nuova"] body { background: var(--bg); }
 html[data-ui="nuova"] ::selection { background: rgba(245, 158, 11, .38); color: #fff; }
@@ -136,7 +165,7 @@ html[data-ui="nuova"] .nu-workspace { padding: 0; border: 0; background: none; }
 .nu-tools .advanced-search-count { position: absolute; top: 2px; right: 0; min-width: 17px; height: 17px; font-size: 11px; font-weight: 700; }
 .nu-size { display: flex; align-items: center; }
 .nu-size[hidden] { display: none; }
-.nu-size input { appearance: none; width: 84px; height: 24px; margin: 0; background: none; cursor: pointer; }
+.nu-size input { appearance: none; width: 74px; height: 24px; margin: 0; background: none; cursor: pointer; }
 .nu-size input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--surface-3); }
 .nu-size input::-moz-range-track { height: 4px; border-radius: 2px; background: var(--surface-3); }
 .nu-size input::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--accent-2); }
@@ -153,7 +182,7 @@ html[data-ui="nuova"] .nu-workspace .advanced-search { margin: -10px 0 24px; bor
 .nu-tools-library .nu-search { order: 3; }
 .nu-tools-library .nu-tools-row > :not(.nu-tonight, .nu-tabs) { order: 4; }
 .nu-tools-library .nu-add { order: 5; }
-.nu-tools-library .nu-select { width: 118px; }
+.nu-tools-library .nu-select { width: 108px; padding-right: 26px; }
 @media (min-width: 761px) and (max-width: 1400px) {
   /* Due righe volute: domanda, schede e ricerca sopra; ordinamento e vista sotto */
   .nu-tools-library .nu-tabs { margin-right: 0; }
@@ -437,7 +466,7 @@ html[data-ui="nuova"] .nu-night.is-featured .nu-avatars .player-avatar { width: 
 @media (max-width: 760px) {
   html[data-ui="nuova"] .shell:has(.nu-head, .nu-game, .nu-game-loading) { padding: 0 16px 40px; }
   .nu-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .nu-stats { gap: 0 10px; font-size: 13.5px; }
+  .nu-stats { gap: 0 8px; font-size: 13px; }
   .nu-stats .stat { gap: 4px; }
 
   .nu-tools { gap: 8px; margin-bottom: 18px; }

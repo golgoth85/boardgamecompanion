@@ -10,6 +10,7 @@ Ludoteca per gioco, aggiunta tramite barcode, ricerca e acquisizione regolamenti
 ## Ultimo intervento
 
 - **2026-12-22, nuova UI per Ludoteca, scheda gioco e Partite, con ritorno alla precedente**. Distribuito `500a491` su main, schema 31 invariato. Ludoteca con scatole intere e centrate su una mensola (voto ed espansioni restano sulla copertina), filtri rapidi Giocati/Mai giocati e grandezza regolabile. Scheda gioco a schede (Panoramica, Regole, Partite, Espansioni, Video), su schermo largo con testata a tutta larghezza. Diario a riquadri per gioco e giorno, stesso fondo blu.
+  - Carattere della nuova UI: Titillium Web (OFL, file locali nei pesi 400/600/700), al posto di Figtree su richiesta del proprietario. A 1440 px i comandi della Ludoteca tornano su una riga.
   - La UI precedente si riattiva da «Torna alla UI precedente» nel menu o da Impostazioni → Generale → Visualizzazione; vale per dispositivo (`localStorage` `bgc.ui`). Ha gli stessi dati e le stesse funzioni.
   - Passata la suite applicativa. DOM e stili calcolati della UI precedente identici alla produzione su 11 pagine a 1440 e 390 px. E2E eseguiti con Playwright Python in cartella temporanea: 60 passati, compresi i 5 nuovi; 8 falliti, gli stessi già su `009ffe6`. Backup del codice in `/workspace/_prod/BoardGameCompanion/boardgamecompanion.backup-ui-copertine-20261222-500a491`.
 
